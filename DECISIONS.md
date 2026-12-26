@@ -1,0 +1,26 @@
+# Decisions
+
+Dates in the database are UTC. Work started on the evening of 2026-12-25 local time, which was already
+2026-12-26 in UTC, so the first live run has the key `live:2026-12-26`.
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | PostgreSQL 16 from the system's own binaries, private cluster in `var/pg`, port 54329, localhost only | No sudo, no Docker image on a nearly full disk; does not touch the other PostgreSQL on this machine |
+| 2 | All services are systemd *user* units in one slice: at most 28 of 64 CPUs and 50 GB memory | "At most half" is enforced by the kernel, not by good behaviour. The only files outside the project folder are the symlinks made by `systemctl --user link` |
+| 3 | The queue is a PostgreSQL table (`FOR UPDATE SKIP LOCKED`), not Redis or Celery | One database to run and back up; "request done" and "response stored" commit together, which makes resume exact |
+| 4 | Rate limit slots live in the table `host_state` | Two processes (live crawl, archive load) share one limit; it survives restarts |
+| 5 | A platform with one subdomain per company counts as one host | It is the same server; 1 request/s is for the platform, robots.txt fetches included |
+| 6 | Raw body is saved before parsing, named by its hash | Parsers can be fixed and run again without new requests; equal bodies are stored once |
+| 7 | A job is closed only if a *complete* listing no longer has it; a listing that falls below 20% of its last size (from 20 jobs up) is not trusted | A broken page must not close every job of a company |
+| 8 | HTTP 404 on a board name from Common Crawl is a normal answer ("this board is gone"), not a failed request. It is still reported separately | Otherwise the success rate would measure how old the name list is |
+| 9 | SmartRecruiters skipped although the task named it | Its robots.txt and its API policy do not allow it, see SOURCES.md |
+| 10 | Internet Archive skipped; Common Crawl used | See SOURCES.md. Common Crawl's robots.txt disallows `*`, but its own text invites direct downloads; this is a judgement call and is written down there |
+| 11 | Level is taken from the title only; unknown stays empty | A guess from the description is often wrong |
+| 12 | Names are removed only after a contact label ("Recruiter: ...") or a self-introduction | A rule cannot tell a person's name from a brand; so some names can remain in free text |
+| 13 | Plain SQL migrations with a 40-line runner instead of Alembic | Readable, and there is no ORM to generate them from |
+
+## Mistakes made on the way
+- The first version built Personio addresses wrongly (`acme.de/xml` instead of `acme.jobs.personio.de/xml`).
+  15 requests went to unrelated websites before it was noticed and stopped. Those rows were deleted, so
+  they are not in the request numbers.
+- For the first ~40 seconds of the large run, robots.txt files of subdomains were fetched outside the rate limit. Fixed.

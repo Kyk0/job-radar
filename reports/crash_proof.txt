@@ -1,0 +1,12 @@
+time before kill: 2026-12-26T01:59:38Z
+before kill:   done=1477 leased=15 pending=35118
+service after SIGKILL: inactive
+after kill:    done=1477 leased=15 pending=35118
+60 s after restart: done=1707 leased=28 pending=34839
+requests that were done before the kill and were sent again: 0
+leased at the kill: 15, finished since: 15
+requests lost: 0
+done requests without a capture: 0
+requests with more than one capture: 0
+jobs stored twice (same source and id): 0
+captures still unparsed from before the kill: 0

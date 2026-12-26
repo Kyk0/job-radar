@@ -105,12 +105,25 @@ class Crawler:
                 timeout=httpx.Timeout(45, connect=15, pool=120),
                 limits=httpx.Limits(max_connections=max_connections, max_keepalive_connections=20),
                 follow_redirects=True, verify=tls,
+                event_hooks={"request": [self._check_request]} if check_robots else {},
             )
             for _ in range(CLIENT_POOLS)
         ]
         self.robots = Robots(pool, self.clients[0])
         self.browser: Browser | None = None
         self.stopping = asyncio.Event()
+
+    async def _check_request(self, request: httpx.Request) -> None:
+        """Runs before every request, redirects included: a redirect may lead to another host,
+        and that host has its own robots.txt. Answers are cached, so this is a dict lookup."""
+        if request.url.path == "/robots.txt":
+            return
+        try:
+            allowed = await self.robots.allowed(str(request.url))
+        except RobotsUnreachable as e:
+            raise httpx.ConnectError(str(e), request=request) from e
+        if not allowed:
+            raise ValueError(f"robots.txt of {request.url.host} forbids the redirect target")
 
     def _client(self, host: str) -> httpx.AsyncClient:
         return self.clients[zlib.crc32(host.encode()) % len(self.clients)]

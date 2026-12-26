@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
@@ -174,3 +175,24 @@ async def test_enqueue_twice_adds_nothing(pool: Any) -> None:
     assert await runs.get_run(pool, "live", "live:test") == run_id
     assert await enqueue(pool, run_id, [req("http://x/1", source)]) == 1
     assert await enqueue(pool, run_id, [req("http://x/1", source), req("http://x/2", source)]) == 1
+
+
+async def test_redirect_target_robots_are_obeyed(pool: Any, mock: MockServer) -> None:
+    """The first site allows us, but sends us to a page that another site forbids."""
+    async def redirect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        line = await reader.readline()
+        if b"robots.txt" in line:
+            writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        else:
+            writer.write(f"HTTP/1.1 302 Found\r\nLocation: {mock.base}/private/x\r\n"
+                         "Content-Length: 0\r\nConnection: close\r\n\r\n".encode())
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(redirect, "127.0.0.1", 0)
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        await crawl(pool, [req(f"http://127.0.0.1:{port}/go", await add_source(pool))], check_robots=True)
+    row = await pool.fetchrow("SELECT status, error, attempts FROM requests")
+    assert row["status"] == "failed" and "forbids the redirect" in row["error"]
+    assert row["attempts"] == 1 and mock.hits["/private/x"] == 0

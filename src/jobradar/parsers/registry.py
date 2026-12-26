@@ -21,6 +21,11 @@ class Platform:
     version: str = "1"
 
     def url(self, token: str) -> str:
+        if self.kind == "personio":  # token "acme.de" lives at acme.jobs.personio.de
+            name, _, tld = token.rpartition(".")
+            if tld not in ("de", "com") or not name:
+                raise ValueError(f"bad personio token {token!r}")
+            token = f"{name}.jobs.personio.{tld}"
         return self.feed_url.format(t=quote(token, safe=".-_~"))
 
 

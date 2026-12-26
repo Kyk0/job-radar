@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 import asyncpg
 
 from .. import db, rawstore
+from ..parsers.registry import SITES
 from ..pipeline.runs import get_run
 from .career_pages import Page, SiteClient, site_key
 from .terms import check_terms
@@ -41,6 +42,46 @@ async def register(pool: asyncpg.Pool, row: asyncpg.Record, terms: dict[str, Any
         "jsonld" if generic else f"site:{row['site']}", row["needs_js"], config)
     await pool.execute("UPDATE parser_attempts SET source_id=$2 WHERE site=$1", row["site"], source_id)
     return source_id
+
+
+async def mark_partial(pool: asyncpg.Pool) -> int:
+    """Some career pages show only a selection (featured jobs, or a list that loads more by script). If the
+    page or the sitemap names many more jobs than we got, the source is never used to say a job is gone."""
+    rows = await pool.fetch(
+        """
+        WITH n AS (
+          SELECT s.id, count(j.id) AS jobs,
+                 (SELECT jsonb_array_length(k.sitemap_jobs) FROM career_checks k WHERE k.company_id=s.company_id) AS sitemap,
+                 (SELECT max((c.meta->>'expected')::int) FROM captures c WHERE c.source_id=s.id AND c.origin='live') AS stated
+          FROM sources s JOIN jobs j ON j.source_id=s.id AND j.is_open
+          WHERE s.kind='career_page' GROUP BY s.id)
+        UPDATE sources s SET config = jsonb_set(s.config, '{meta}', coalesce(s.config->'meta','{}') || '{"partial": true}')
+        FROM n WHERE n.id=s.id AND s.config->'meta'->'partial' IS NULL
+          AND (coalesce(n.stated,0) > 1.5 * n.jobs OR (n.sitemap >= 10 AND n.sitemap > 2 * n.jobs))
+        RETURNING s.id
+        """)
+    ids = [r["id"] for r in rows]
+    await pool.execute(
+        "UPDATE captures SET meta = meta || '{\"partial\": true, \"complete\": false}' "
+        "WHERE source_id = ANY($1) AND origin='live' AND page_type<>'detail'", ids)
+    return len(ids)
+
+
+async def prune(pool: asyncpg.Pool) -> int:
+    """Keep parsers/sites equal to the parsers in use, and switch off sites that were ruled out later."""
+    await pool.execute(
+        "UPDATE sources s SET status='disabled', status_reason=k.outcome || ': ' || coalesce(k.platform, k.detail, '') "
+        "FROM career_checks k WHERE s.kind='career_page' AND s.status='active' AND k.company_id=s.company_id "
+        "AND k.outcome<>'candidate'")
+    used = {r["parser"].removeprefix("site:") for r in await pool.fetch(
+        "SELECT parser FROM sources WHERE kind='career_page' AND status='active' AND parser LIKE 'site:%'")}
+    waiting = {r["site"] for r in await pool.fetch(
+        "SELECT a.site FROM parser_attempts a JOIN career_checks k ON k.site=a.site "
+        "WHERE a.status='accepted' AND a.source_id IS NULL AND k.outcome='candidate'")}
+    extra = [f for f in SITES.glob("*.py") if f.stem not in used | waiting]
+    for f in extra:  # every version stays under var/parser_agent/attempts
+        f.unlink()
+    return len(extra)
 
 
 async def run() -> Counter[str]:
@@ -69,6 +110,8 @@ async def run() -> Counter[str]:
         counts[terms["result"]] += 1
 
     await asyncio.gather(*(one(r) for r in rows))
+    counts["unused parsers removed"] = await prune(pool)
+    counts["marked as partial lists"] = await mark_partial(pool)
     await client.http.aclose()
     await pool.close()
     return counts

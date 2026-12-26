@@ -18,7 +18,7 @@ SELECT count(*) AS generic_sites FROM parser_attempts WHERE attempt = 0 AND stat
 \echo 5. Independent reference used for the accepted parsers
 SELECT CASE WHEN attempt = 0 THEN 'generic' ELSE 'agent' END AS parser, reference_result->>'reference' AS reference,
        count(*) AS sites, count(*) FILTER (WHERE (reference_result->>'listed_in_sitemap')::int > 0) AS also_in_sitemap,
-       count(*) FILTER (WHERE (reference_result->>'page_count_agrees')::boolean) AS also_count_on_page,
+       count(*) FILTER (WHERE (train_result->>'page_count_agrees')::boolean) AS also_count_on_page,
        sum((holdout_result->>'details_checked')::int) AS holdout_pages, sum((holdout_result->>'details_ok')::int) AS holdout_ok
 FROM parser_attempts WHERE status = 'accepted' GROUP BY 1, 2 ORDER BY 1, 3 DESC;
 \echo 6. Active career page sources
@@ -31,8 +31,8 @@ SELECT c.country, count(DISTINCT s.id) AS sources, count(DISTINCT s.id) FILTER (
 FROM sources s JOIN companies c ON c.id = s.company_id LEFT JOIN jobs j ON j.source_id = s.id AND j.is_open
 WHERE s.kind = 'career_page' AND s.status = 'active' GROUP BY ROLLUP (1) ORDER BY 4 DESC;
 \echo 8. Requests of the search for career pages
-SELECT purpose, count(*) AS urls, count(*) FILTER (WHERE status = 'done') AS ok,
-       count(*) FILTER (WHERE status = 'skipped') AS skipped_by_policy, count(*) FILTER (WHERE status = 'failed') AS failed
+SELECT purpose, count(*) AS urls, count(*) FILTER (WHERE q.status = 'done') AS ok,
+       count(*) FILTER (WHERE q.status = 'skipped') AS skipped_by_policy, count(*) FILTER (WHERE q.status = 'failed') AS failed
 FROM requests q JOIN runs r ON r.id = q.run_id WHERE r.run_key LIKE 'validate:career:%' GROUP BY 1 ORDER BY 2 DESC;
 \echo 9. Terms of use of the sites with an accepted parser
 SELECT terms->>'result' AS result, count(*) FROM career_checks WHERE terms IS NOT NULL GROUP BY 1 ORDER BY 2 DESC;

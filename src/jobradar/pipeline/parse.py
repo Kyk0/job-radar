@@ -56,7 +56,7 @@ def parse_capture(
         return {
             "status": "ok" if rows else "empty", "version": version,
             "rows": json.dumps(list(rows.values())), "n": len(rows), "dropped": dropped,
-            "complete": result.complete, "next": result.next_urls,
+            "complete": result.complete and not meta.get("partial"), "next": result.next_urls,
             "company": result.company_name, "expected": result.expected_count, "error": None,
         }
     except ParseError as e:

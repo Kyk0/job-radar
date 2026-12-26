@@ -117,7 +117,8 @@ OTHER_PLATFORMS = {name: re.compile(p, re.I) for name, p in {
     "recruitee (own domain)": r"recruiteecdn\.com", "talentsconnect": r"my-job-shop\.com",
     "viterbit": r"viterbit\.com", "lumesse": r"lumessetalentlink\.com|recruitmentplatform\.com",
     "b-ite": r"b-ite\.com", "onecruiter": r"onecruiter\.com", "mainder": r"mainder\.ai",
-    "rippling": r"rippling\.com", "ukg": r"ultipro\.com|ukg\.net", "hirehive": r"hirehive\.com",
+    "helixjobs": r"helixjobs\.com", "datacruit": r"datacruit\.com", "talos": r"talosats-careers\.com",
+    "werecruit": r"werecruit\.io", "rippling": r"rippling\.com", "ukg": r"ultipro\.com|ukg\.net", "hirehive": r"hirehive\.com",
     "50skills": r"50skills\.com", "alfred": r"alfred\.is", "nexxt": r"hrpuls|hr4you|hansalog|pi-asp\.de",
     "teamdash": r"teamdash\.com", "haileyhr": r"haileyhr", "jobadder": r"jobadder", "factorial": r"factorialhr\.",
     "job board": r"cvonline\.(?:lt|lv|ee)|(?<![\w-])cv\.(?:lt|lv|ee)\b|cvmarket\.|cvkeskus\.|cvbankas\.lt|darboskelbimai|"
@@ -683,7 +684,7 @@ def main() -> None:
     if a.recheck_platforms:
         log.info("%s", dict(asyncio.run(recheck_platforms())))
         return
-    parallel = 4 if a.js else a.parallel
+    parallel = 8 if a.js else a.parallel  # the browser itself never opens more than 4 pages
     log.info("%s", dict(asyncio.run(run(a.countries, a.limit, parallel, a.js, a.redo))))
 
 

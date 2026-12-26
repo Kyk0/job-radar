@@ -28,3 +28,9 @@ FROM source_snapshots WHERE origin='archive' GROUP BY 1 ORDER BY 1;
 SELECT count(*) AS jobs, count(*) FILTER (WHERE seen_live) AS also_live, count(*) FILTER (WHERE desc_hash IS NOT NULL) AS with_text,
        count(*) FILTER (WHERE published_at IS NOT NULL) AS with_publish_date
 FROM jobs j WHERE EXISTS (SELECT 1 FROM job_snapshots js WHERE js.job_id=j.id AND js.origin='archive');
+\echo '8. Jobs seen both in an archive and live: is the text the same?'
+SELECT s.kind, count(DISTINCT a.job_id) AS jobs_in_both,
+       count(DISTINCT a.job_id) FILTER (WHERE a.desc_hash IS NOT NULL AND l.desc_hash IS NOT NULL) AS text_on_both_sides,
+       count(DISTINCT a.job_id) FILTER (WHERE a.desc_hash = l.desc_hash) AS same_text_in_a_copy
+FROM job_snapshots a JOIN job_snapshots l ON l.job_id=a.job_id AND l.origin='live' JOIN jobs j ON j.id=a.job_id
+JOIN sources s ON s.id=j.source_id WHERE a.origin='archive' GROUP BY 1 ORDER BY 1;

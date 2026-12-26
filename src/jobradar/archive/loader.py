@@ -514,29 +514,32 @@ def parse_deadline(value: str) -> datetime:
 
 async def main_async(a: argparse.Namespace) -> dict[str, Any]:
     pool = await create_pool(12)
+    if a.finalize:  # one transaction, so it may run beside a loader
+        snapshots = await finalize(pool)
+        await pool.close()
+        return {"archive_snapshots": snapshots}
     guard = await pool.acquire()
     if not await guard.fetchval("SELECT pg_try_advisory_lock($1)", LOCK_ID):
         raise SystemExit("another archive loader is running")
     try:
         loader = Loader(pool, a.deadline, a.max_records, a.crawls)
-        if not a.finalize:
-            for sig in (signal.SIGTERM, signal.SIGINT):
-                asyncio.get_running_loop().add_signal_handler(sig, loader.stopping.set)
-            log.info("%d leased requests returned to the queue", await loader.open_runs())
-            if a.details:
-                wanted = [w for w in await detail_pages(pool)
-                          if not a.crawls or w[1].crawl in a.crawls]
-                blocks: Iterable[list[tuple[int, Page]]] = (
-                    wanted[i:i + 100] for i in range(0, len(wanted), 100))
-            else:
-                companies = plan(read_pages(), await load_sources(pool), a.per_company)
-                log.info("%d companies have at least %d usable crawls", len(companies), MIN_CRAWLS)
-                # The plan is made over all crawls first, so one crawl alone loads exactly the pages
-                # that a full load would take from it.
-                chosen = [(sid, [p for p in pages if not a.crawls or p.crawl in a.crawls])
-                          for sid, pages in companies[:a.companies]]
-                blocks = rounds([(sid, pages) for sid, pages in chosen if pages])
-            await loader.work(blocks)
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            asyncio.get_running_loop().add_signal_handler(sig, loader.stopping.set)
+        log.info("%d leased requests returned to the queue", await loader.open_runs())
+        if a.details:
+            wanted = [w for w in await detail_pages(pool)
+                      if not a.crawls or w[1].crawl in a.crawls]
+            blocks: Iterable[list[tuple[int, Page]]] = (
+                wanted[i:i + 100] for i in range(0, len(wanted), 100))
+        else:
+            companies = plan(read_pages(), await load_sources(pool), a.per_company)
+            log.info("%d companies have at least %d usable crawls", len(companies), MIN_CRAWLS)
+            # The plan is made over all crawls first, so one crawl alone loads exactly the pages
+            # that a full load would take from it.
+            chosen = [(sid, [p for p in pages if not a.crawls or p.crawl in a.crawls])
+                      for sid, pages in companies[:a.companies]]
+            blocks = rounds([(sid, pages) for sid, pages in chosen if pages])
+        await loader.work(blocks)
         snapshots = await finalize(pool)
         await finish_runs(pool)
         return {"records": loader.fetched, "archive_snapshots": snapshots}

@@ -1,0 +1,96 @@
+{
+ "what": "LOCAL MOCK SERVER on 127.0.0.1, not real sites",
+ "measured_at": "2026-12-26T02:30:50+00:00",
+ "machine": {
+  "cpus": 64,
+  "load_before": 10.1318359375,
+  "python": "3.12.3"
+ },
+ "pages": 100000,
+ "connections": 200,
+ "mock": {
+  "seed": 1,
+  "jobs_per_page": 1,
+  "words": 250,
+  "latency": 0.02,
+  "slow": 2.0,
+  "retry_after": 1,
+  "rate_429": 0.01,
+  "rate_500": 0.02,
+  "rate_slow": 0.005,
+  "rate_broken": 0.005
+ },
+ "crawl": {
+  "seconds": 236.5,
+  "pages_per_s": 422.8,
+  "peak_rss_mb": 89.2
+ },
+ "raw_files": {
+  "count": 100000,
+  "mb": 77.9
+ },
+ "parse": {
+  "ok": 100000,
+  "empty": 0,
+  "error": 0,
+  "jobs": 100000,
+  "seconds": 101.7,
+  "jobs_per_s": 983.6,
+  "workers": 16,
+  "peak_rss_mb_parent": 112.3,
+  "peak_rss_mb_largest_worker": 159.8
+ },
+ "result": {
+  "requests": 100000,
+  "requests_done": 100000,
+  "requests_failed": 0,
+  "attempts": 103468,
+  "attempts_failed": 3468,
+  "captures": 100000,
+  "captures_parsed": 100000,
+  "jobs": 100000,
+  "distinct_jobs": 100000,
+  "job_snapshots": 100000,
+  "unexpected_jobs": 0,
+  "lost_jobs": 0,
+  "jobs_expected": 100000,
+  "database_mb": 452,
+  "latency": [
+   {
+    "answer": "all",
+    "n": 103468,
+    "p50_ms": 30.0,
+    "p95_ms": 40.0,
+    "p99_ms": 122.0
+   },
+   {
+    "answer": "200",
+    "n": 100000,
+    "p50_ms": 30.0,
+    "p95_ms": 40.0,
+    "p99_ms": 123.0
+   },
+   {
+    "answer": "500",
+    "n": 1991,
+    "p50_ms": 30.0,
+    "p95_ms": 39.0,
+    "p99_ms": 108.49999999999955
+   },
+   {
+    "answer": "429",
+    "n": 1000,
+    "p50_ms": 30.0,
+    "p95_ms": 40.0,
+    "p99_ms": 56.01999999999998
+   },
+   {
+    "answer": "200 (broken body)",
+    "n": 477,
+    "p50_ms": 35.0,
+    "p95_ms": 47.0,
+    "p99_ms": 111.44000000000005
+   }
+  ]
+ }
+}

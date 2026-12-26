@@ -14,6 +14,7 @@ import html
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from selectolax.lexbor import LexborNode as Node
@@ -28,7 +29,7 @@ from ..parsers.base import (
     parse_date,
 )
 
-VERSION = "archive-1"
+VERSION = "archive-2"
 
 
 def _join(*parts: Any) -> str | None:
@@ -179,6 +180,8 @@ def personio(body: bytes, ctx: ParseContext) -> ParseResult:
     if ctx.page_type == "detail":
         return _jsonld_detail(body, ctx, r"/job/(\d+)")
     tree = HTMLParser(body)
+    if tree.css_first("#tab-container") is not None:
+        return _personio_until_spring_2026(tree, ctx)
     boxes = tree.css("a.job-box")
     jobs = []
     for a in boxes:
@@ -188,14 +191,32 @@ def personio(body: bytes, ctx: ParseContext) -> ParseResult:
             raise ParseError("job box without id or title")
         meta = [_text(n) for n in a.css("[class*=jobMetaItem]")]
         jobs.append(ParsedJob(
-            external_id=match[1], url=f"https://{ctx.token}/job/{match[1]}", title=title,
+            external_id=match[1], url=f"https://{urlsplit(ctx.url).hostname}/job/{match[1]}",
+            title=title,
             location_raw=meta[0] if len(meta) == 3 else None,
         ))
     counts = [_text(n) for n in tree.css("[class*=jobsGroupCount]")]
     expected = sum(int(c) for c in counts) if counts and all(c.isdigit() for c in counts) else None
-    # An old layout or a page without jobs gives no counts, and then it proves nothing.
+    # A page without jobs gives no counts, and then it proves nothing.
     return ParseResult(jobs, complete=_whole(ctx) and expected == len(boxes) > 0,
                        expected_count=expected)
+
+
+def _personio_until_spring_2026(tree: HTMLParser, ctx: ParseContext) -> ParseResult:
+    """The older layout: one tab with all jobs and one tab per department or category."""
+    jobs = {}
+    for a in tree.css("#all a.job-box"):
+        job_id = a.attributes.get("data-job-position-id")
+        title = _text(a.css_first(".jb-title"))
+        if not job_id or not title:
+            raise ParseError("job box without id or title")
+        jobs[job_id] = ParsedJob(
+            external_id=job_id, url=f"https://{urlsplit(ctx.url).hostname}/job/{job_id}", title=title,
+            location_raw=a.attributes.get("data-job-position-office") or None,
+            department=a.attributes.get("data-job-position-department") or None,
+        )
+    everywhere = {a.attributes.get("data-job-position-id") for a in tree.css("a.job-box")}
+    return ParseResult(list(jobs.values()), complete=_whole(ctx) and everywhere == set(jobs))
 
 
 def teamtailor(body: bytes, ctx: ParseContext) -> ParseResult:

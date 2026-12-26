@@ -16,7 +16,8 @@ How it works
   runs. Killing it at any point is safe: the next start returns leased rows to the queue.
 * Pages are parsed while the download goes on. If the first page of a company turns out to be
   one page of many, its other pages are skipped, because an incomplete listing can never show that
-  a job was gone. This favours companies with shorter job lists (Greenhouse: up to 50 jobs,
+  a job was gone. The same happens after two pages without any job. This favours companies with
+  shorter job lists (Greenhouse: up to 50 jobs,
   Teamtailor: up to 20), which is a known bias.
 """
 
@@ -24,12 +25,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import csv
 import gzip
 import hashlib
 import io
 import json
 import logging
+import re
 import signal
 import time
 from collections import defaultdict
@@ -41,13 +42,13 @@ from urllib.parse import urlsplit
 
 import asyncpg
 import httpx
-import zstandard
 from warcio.archiveiterator import ArchiveIterator
 
 from .. import rawstore
 from ..config import VAR, settings
 from ..crawler.engine import backoff, enqueue, retry_after_seconds
 from ..db import create_pool
+from ..discovery.candidates import read_captures
 from ..pipeline import parse, runs
 
 log = logging.getLogger("jobradar.archive")
@@ -61,7 +62,8 @@ MAX_ERRORS_IN_A_ROW = 10
 INFLIGHT = 4
 BLOCK = 60  # companies whose pages are queued together
 MIN_CRAWLS = 3
-PER_COMPANY = 5
+PER_COMPANY = 8
+COMPANIES = 1500
 
 # How often a platform comes up in the company order. Recruitee pages carry the full text of every
 # job and Greenhouse pages the publish date, so they get more places. Workable is absent because its
@@ -94,17 +96,18 @@ class Page:
 
 
 def token_key(kind: str, token: str) -> tuple[str, str]:
+    """What identifies a board. Personio serves one tenant under .de and .com with the same job ids."""
+    if kind == "personio":
+        token = re.sub(r"\.(?:de|com)$", "", token.casefold())
     return kind, token if kind in CASE_SENSITIVE else token.casefold()
 
 
-def read_pages(crawls: set[str] | None = None) -> Iterator[Page]:
-    with CAPTURES.open("rb") as f:
-        text = io.TextIOWrapper(zstandard.ZstdDecompressor().stream_reader(f), encoding="utf-8")
-        for r in csv.DictReader(text):
-            if r["kind"] not in WEIGHTS or r["partial"] == "1" or (crawls and r["crawl"] not in crawls):
-                continue
-            yield Page(r["kind"], r["token"], r["page_type"], r["external_id"], r["url"], r["timestamp"],
-                       r["filename"], int(r["offset"]), int(r["length"]), r["crawl"])
+def read_pages() -> Iterator[Page]:
+    for r in read_captures(CAPTURES):
+        if r["kind"] not in WEIGHTS or r["partial"] == "1":
+            continue
+        yield Page(r["kind"], r["token"], r["page_type"], r["external_id"], r["url"], r["timestamp"],
+                   r["filename"], int(r["offset"]), int(r["length"]), r["crawl"])
 
 
 def listing_rank(p: Page) -> int | None:
@@ -202,10 +205,11 @@ def read_record(data: bytes) -> Record:
 
 class Loader:
     def __init__(self, pool: asyncpg.Pool, deadline: datetime | None = None,
-                 max_records: int | None = None) -> None:
+                 max_records: int | None = None, crawls: list[str] | None = None) -> None:
         self.pool = pool
         self.deadline = deadline
         self.left = max_records
+        self.crawls = crawls  # None = all
         self.run_ids: dict[str, int] = {}
         self.stopping = asyncio.Event()
         self.errors_in_a_row = 0
@@ -217,7 +221,9 @@ class Loader:
 
     async def open_runs(self) -> int:
         """Find the runs of earlier starts and give back what a dead process had leased."""
-        rows = await self.pool.fetch("SELECT id, run_key FROM runs WHERE kind='archive'")
+        rows = await self.pool.fetch(
+            "SELECT id, run_key FROM runs WHERE kind='archive' "
+            "AND ($1::text[] IS NULL OR split_part(run_key, ':', 2) = ANY($1))", self.crawls)
         self.run_ids = {r["run_key"].removeprefix("archive:"): r["id"] for r in rows}
         tag = await self.pool.execute(
             "UPDATE requests SET status='pending', lease_until=NULL "
@@ -267,6 +273,15 @@ class Loader:
               AND EXISTS (SELECT 1 FROM captures c WHERE c.source_id=q.source_id
                 AND c.origin='archive' AND c.page_type<>'detail' AND c.parse_status='ok'
                 AND c.meta->>'complete'='false')
+            """, ids)
+        # Boards that are empty again and again only cost requests: two empty pages are enough.
+        await self.pool.execute(
+            """
+            UPDATE requests q SET status='skipped', error='no jobs on two pages', finished_at=now()
+            WHERE run_id = ANY($1::bigint[]) AND status='pending' AND meta->>'page_type'<>'detail'
+              AND (SELECT count(*) >= 2 AND count(*) = count(*) FILTER (WHERE c.parse_status='empty')
+                   FROM captures c WHERE c.source_id=q.source_id AND c.origin='archive'
+                     AND c.page_type<>'detail')
             """, ids)
         return await self.pool.fetchrow(
             """
@@ -482,8 +497,10 @@ async def detail_pages(pool: asyncpg.Pool) -> list[tuple[int, Page]]:
 
 
 async def load_sources(pool: asyncpg.Pool) -> dict[tuple[str, str], int]:
-    rows = await pool.fetch("SELECT id, kind, token FROM sources WHERE status IN ('active','candidate') "
-                            "AND kind = ANY($1::text[])", list(WEIGHTS))
+    rows = await pool.fetch(
+        "SELECT id, kind, token FROM sources WHERE status IN ('active','candidate') "
+        "AND kind = ANY($1::text[]) ORDER BY status DESC, id DESC", list(WEIGHTS))
+    # Later rows win: an active source before a candidate, then the older one.
     return {token_key(r["kind"], r["token"]): r["id"] for r in rows}
 
 
@@ -501,20 +518,24 @@ async def main_async(a: argparse.Namespace) -> dict[str, Any]:
     if not await guard.fetchval("SELECT pg_try_advisory_lock($1)", LOCK_ID):
         raise SystemExit("another archive loader is running")
     try:
-        loader = Loader(pool, a.deadline, a.max_records)
+        loader = Loader(pool, a.deadline, a.max_records, a.crawls)
         if not a.finalize:
             for sig in (signal.SIGTERM, signal.SIGINT):
                 asyncio.get_running_loop().add_signal_handler(sig, loader.stopping.set)
             log.info("%d leased requests returned to the queue", await loader.open_runs())
             if a.details:
-                wanted = await detail_pages(pool)
+                wanted = [w for w in await detail_pages(pool)
+                          if not a.crawls or w[1].crawl in a.crawls]
                 blocks: Iterable[list[tuple[int, Page]]] = (
                     wanted[i:i + 100] for i in range(0, len(wanted), 100))
             else:
-                companies = plan(read_pages(set(a.crawls) if a.crawls else None),
-                                 await load_sources(pool), a.per_company)
+                companies = plan(read_pages(), await load_sources(pool), a.per_company)
                 log.info("%d companies have at least %d usable crawls", len(companies), MIN_CRAWLS)
-                blocks = rounds(companies[:a.companies])
+                # The plan is made over all crawls first, so one crawl alone loads exactly the pages
+                # that a full load would take from it.
+                chosen = [(sid, [p for p in pages if not a.crawls or p.crawl in a.crawls])
+                          for sid, pages in companies[:a.companies]]
+                blocks = rounds([(sid, pages) for sid, pages in chosen if pages])
             await loader.work(blocks)
         snapshots = await finalize(pool)
         await finish_runs(pool)
@@ -526,7 +547,8 @@ async def main_async(a: argparse.Namespace) -> dict[str, Any]:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    p.add_argument("--companies", type=int, help="load at most this many companies of the fixed order")
+    p.add_argument("--companies", type=int, default=COMPANIES,
+                   help="load at most this many companies of the fixed order")
     p.add_argument("--crawls", nargs="*", help="only these crawls, e.g. CC-MAIN-2026-51")
     p.add_argument("--per-company", type=int, default=PER_COMPANY, help="pages per company")
     p.add_argument("--max-records", type=int, help="stop after this many requests")

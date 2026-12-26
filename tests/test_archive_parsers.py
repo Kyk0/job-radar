@@ -90,3 +90,9 @@ def test_detail_page_with_schema_org_data() -> None:
     r = run("personio", "jsonld_detail.html", "https://x.jobs.personio.de/job/2879375", "detail")
     assert r.jobs[0].external_id == "2879375" and r.jobs[0].description_html
     assert r.jobs[0].published_at and r.jobs[0].published_at.year == 2026
+
+
+def test_personio_older_layout_reads_the_tab_with_all_jobs() -> None:
+    r = run("personio", "personio_listing_old.html", "https://x.jobs.personio.de/")
+    assert r.complete and [j.external_id for j in r.jobs] == ["2537313", "2364912", "2451858"]
+    assert (r.jobs[0].location_raw, r.jobs[0].department) == ("Wien", "Customer Marketing")

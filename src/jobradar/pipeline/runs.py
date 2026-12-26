@@ -63,38 +63,47 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
                      bool_or(status='skipped') AS robots,
                      bool_or(http_status IN (401,403,451)) AS blocked
               FROM requests WHERE run_id=$1 AND purpose<>'detail' GROUP BY 1),
+            -- A detail page that failed hides one job. 404 is an answer: that job is gone.
+            det AS (
+              SELECT q.source_id, count(*) FILTER (WHERE q.status IN ('pending','leased','skipped')
+                  OR (q.status='failed' AND coalesce(q.http_status,0) NOT IN (404,410))
+                  OR k.parse_status IN ('error','pending')) AS bad_detail
+              FROM requests q LEFT JOIN captures k ON k.request_id=q.id
+              WHERE q.run_id=$1 AND q.purpose='detail' GROUP BY 1),
             cap AS (
               SELECT source_id, count(*) AS n, max(captured_at) AS captured_at,
+                     min(captured_at) AS first_captured_at,
                      count(*) FILTER (WHERE parse_status IN ('error','pending')) AS bad_parse,
                      bool_and(coalesce((meta->>'complete')::boolean, false)) AS complete
               FROM captures WHERE run_id=$1 AND origin='live' AND page_type<>'detail' GROUP BY 1)
-            SELECT req.*, cap.n, cap.captured_at, cap.bad_parse, cap.complete,
+            SELECT req.*, cap.n, cap.captured_at, cap.first_captured_at, cap.bad_parse,
+              cap.complete, coalesce(det.bad_detail, 0) AS bad_detail,
               (SELECT count(*) FROM job_snapshots js JOIN captures k ON k.id=js.capture_id
                 WHERE k.source_id=req.source_id AND k.run_id=$1) AS jobs,
               (SELECT p.job_count FROM source_snapshots p WHERE p.source_id=req.source_id
                 AND p.origin='live' AND p.run_id<>$1 ORDER BY snapshot_date DESC LIMIT 1) AS prev
-            FROM req LEFT JOIN cap USING (source_id)
+            FROM req LEFT JOIN cap USING (source_id) LEFT JOIN det USING (source_id)
             """, run_id)
         await c.execute(
             """
             INSERT INTO source_snapshots(source_id, snapshot_date, origin, captured_at, job_count,
                                          complete, run_id)
             SELECT source_id, (captured_at AT TIME ZONE 'UTC')::date, 'live', captured_at, jobs,
-                   complete AND open_reqs=0 AND bad=0 AND bad_parse=0
+                   complete AND open_reqs=0 AND bad=0 AND bad_parse=0 AND bad_detail=0
                    AND NOT (coalesce(prev,0) >= $2 AND jobs < prev * $3), $1
             FROM fin WHERE n > 0 AND bad_parse < n
             ON CONFLICT (source_id, snapshot_date, origin) DO UPDATE SET
               captured_at=EXCLUDED.captured_at, job_count=EXCLUDED.job_count,
               complete=EXCLUDED.complete, run_id=EXCLUDED.run_id
+            WHERE EXCLUDED.captured_at >= source_snapshots.captured_at
             """, run_id, DROP_MIN_JOBS, DROP_RATIO)
         closed = await c.execute(
             """
             UPDATE jobs j SET is_open=false, closed_at=ss.captured_at
-            FROM source_snapshots ss
+            FROM source_snapshots ss JOIN fin USING (source_id)
             WHERE ss.run_id=$1 AND ss.origin='live' AND ss.complete AND j.source_id=ss.source_id
-              AND j.is_open AND NOT EXISTS (
-                SELECT 1 FROM job_snapshots js JOIN captures k ON k.id=js.capture_id
-                WHERE js.job_id=j.id AND k.run_id=$1)
+              AND ss.captured_at=fin.captured_at
+              AND j.is_open AND j.last_seen_at < fin.first_captured_at
             """, run_id)
         # Source health: works -> active; 404 -> dead at once for a candidate, after 3 days for an
         # active one; robots.txt or a block -> dropped.
@@ -130,7 +139,10 @@ async def finish_run(pool: asyncpg.Pool, run_id: int, extra: dict[str, Any] | No
         """, run_id)
     stats = dict(row) | (extra or {})
     await pool.execute(
-        "UPDATE runs SET stats=stats||$2, finished_at=coalesce(finished_at, now()), "
+        "UPDATE runs SET stats=stats||$2, finished_at=CASE WHEN finished_at IS NULL OR EXISTS "
+        # A finished run can get more work (a wider source list); then it ends when that ends.
+        "(SELECT 1 FROM requests q WHERE q.run_id=runs.id AND q.finished_at > runs.finished_at) "
+        "THEN now() ELSE finished_at END, "
         "status=CASE WHEN $3 THEN 'done' ELSE 'failed' END WHERE id=$1",
         run_id, stats, row["left"] == 0)
     return stats

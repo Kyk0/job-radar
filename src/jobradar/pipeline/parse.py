@@ -79,9 +79,12 @@ def _set_clause() -> str:
         elif n == "skills":
             new = "CASE WHEN EXCLUDED.description IS NULL THEN jobs.skills ELSE EXCLUDED.skills END"
         # An older capture fills gaps but never overwrites what a newer one said.
+        # '' and '{}' are the empty values of the two NOT NULL columns.
+        old = {"location_norm": "nullif(jobs.location_norm, '')",
+               "skills": "nullif(jobs.skills, '{}')"}.get(n, f"jobs.{n}")
         parts.append(
             f"{n} = CASE WHEN EXCLUDED.last_seen_at >= jobs.last_seen_at THEN {new} "
-            f"ELSE coalesce(jobs.{n}, EXCLUDED.{n}) END"
+            f"ELSE coalesce({old}, EXCLUDED.{n}) END"
         )
     return ", ".join(parts)
 
@@ -107,7 +110,12 @@ INSERT INTO job_snapshots(job_id, snapshot_date, origin, captured_at, capture_id
 SELECT up.id, ($3 AT TIME ZONE 'UTC')::date, $5, $3, $6, r.title, r.location_raw, r.desc_hash,
        r.source_updated_at
 FROM up JOIN r USING (external_id)
-ON CONFLICT (job_id, snapshot_date, origin) DO NOTHING
+-- The latest capture of a day wins. Two runs can meet on one UTC day (one passes midnight), and
+-- each needs to find the jobs it saw.
+ON CONFLICT (job_id, snapshot_date, origin) DO UPDATE SET captured_at=EXCLUDED.captured_at,
+  capture_id=EXCLUDED.capture_id, title=EXCLUDED.title, location_raw=EXCLUDED.location_raw,
+  desc_hash=EXCLUDED.desc_hash, source_updated_at=EXCLUDED.source_updated_at
+WHERE EXCLUDED.captured_at >= job_snapshots.captured_at
 """
 
 

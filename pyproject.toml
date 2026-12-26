@@ -41,6 +41,8 @@ select = ["E", "F", "I", "B", "UP", "ASYNC"]
 [tool.ruff.lint.per-file-ignores]
 # Written by the parser agent. They are judged by saved pages they have not seen, not by style.
 "src/jobradar/parsers/sites/*" = ["E501", "I001", "B"]
+# Long word lists in many languages.
+"src/jobradar/discovery/*" = ["E501"]
 [tool.mypy]
 python_version = "3.12"
 files = ["src"]

@@ -119,8 +119,8 @@ def test_split_keeps_holdout_pages_apart() -> None:
 
 
 def test_finder_follows_career_words_and_skips_the_menu() -> None:
-    home = Page("https://a.example/", "https://a.example/", 200, "<a href='/apie'>Apie mus</a><a href='/karjera'>Karjera</a>"
-                .encode())
+    home = Page("https://a.example/", "https://a.example/", 200,
+                b"<a href='/apie'>Apie mus</a><a href='/karjera'>Karjera</a>")
     assert career_links(home) == ["https://a.example/karjera"]
     rows = "".join(f"<a href='/karjera/{s}'>{t}</a>" for s, t in [
         ("vadybininkas", "Vadybininkas (-ė)"), ("vairuotojas", "Vairuotojas"), ("inzinierius", "Inžinierius")])

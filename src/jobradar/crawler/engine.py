@@ -24,13 +24,16 @@ import httpx
 
 from .. import rawstore
 from ..config import settings
-from .robots import Robots
+from .robots import UNREACHABLE_TTL, Robots, RobotsUnreachable
 
 log = logging.getLogger("jobradar.crawler")
 
 MAX_ATTEMPTS = 5
+ROBOTS_ATTEMPTS = 3
 LEASE = timedelta(minutes=5)
 MAX_BODY = 60_000_000
+TOTAL_TIMEOUT = 240.0  # the 45 s read timeout restarts with every byte; this one does not
+MAX_HOST_WAIT = 3600.0  # a host that asks for a longer break is left alone for the rest of the run
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
 BLOCK_STATUS = {401, 403, 451}
 HOST_ERROR_LIMIT = 15  # so many errors in a row and the host is left alone for a while
@@ -56,6 +59,10 @@ def retry_after_seconds(value: str | None) -> float | None:
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+class HostPaused(Exception):
+    """The host asked for a break that is longer than this run should wait."""
 
 
 class Crawler:
@@ -89,7 +96,8 @@ class Crawler:
     async def recover(self) -> int:
         """Give back rows leased by a process that is gone. Only one crawler works on a run."""
         tag = await self.pool.execute(
-            "UPDATE requests SET status='pending', lease_until=NULL "
+            # The attempt was never finished or logged, so it does not count against the limit.
+            "UPDATE requests SET status='pending', lease_until=NULL, attempts=attempts-1 "
             "WHERE run_id=$1 AND status='leased'",
             self.run_id,
         )
@@ -152,6 +160,8 @@ class Crawler:
             """,
             host, self.default_interval,
         )
+        if wait and wait > MAX_HOST_WAIT:
+            raise HostPaused(f"host asked for a break of {wait:.0f} s")
         if wait and wait > 0:
             await asyncio.sleep(wait)
 
@@ -177,10 +187,8 @@ class Crawler:
                 for row in batch:
                     while len(inflight) >= self.per_host_inflight:
                         _, inflight = await asyncio.wait(inflight, return_when="FIRST_COMPLETED")
-                    if self.check_robots and not await self._robots_ok(row, host):
+                    if not await self._ready(row, host):
                         continue
-                    if self.default_interval > 0:
-                        await self._slot(host)
                     inflight.add(asyncio.create_task(self._fetch_safe(row, host)))
             if inflight:
                 await asyncio.wait(inflight)
@@ -193,6 +201,34 @@ class Crawler:
             # starts a new worker for this host while it still has work.
             log.exception("worker for %s crashed", host)
             await asyncio.sleep(5)
+
+    async def _ready(self, row: asyncpg.Record, host: str) -> bool:
+        """robots.txt and the rate limit. A row that cannot be sent is settled here, so one bad
+        URL never stops the worker or the rows behind it."""
+        try:
+            if self.check_robots and not await self._robots_ok(row, host):
+                return False
+            if self.default_interval > 0:
+                await self._slot(host)
+            return True
+        except RobotsUnreachable as e:
+            await self._not_sent(row, str(e), retry=row["attempts"] < ROBOTS_ATTEMPTS)
+        except HostPaused as e:
+            await self._not_sent(row, str(e), retry=False)
+        except (httpx.InvalidURL, ValueError) as e:
+            await self._not_sent(row, f"InvalidURL: {e}"[:300], retry=False)
+        return False
+
+    async def _not_sent(self, row: asyncpg.Record, error: str, retry: bool) -> None:
+        wait = max(UNREACHABLE_TTL, backoff(row["attempts"]))
+        async with self.pool.acquire() as c, c.transaction():
+            await self._log_attempt(c, row, datetime.now(UTC), 0, None, 0, error)
+            await c.execute(
+                "UPDATE requests SET status=$2::text, error=$3, lease_until=NULL, "
+                "next_attempt_at=now()+make_interval(secs=>$4::float8), "
+                "finished_at=CASE WHEN $2::text='failed' THEN now() END WHERE id=$1",
+                row["id"], "pending" if retry else "failed", error, wait,
+            )
 
     async def _robots_ok(self, row: asyncpg.Record, host: str) -> bool:
         if await self.robots.allowed(row["url"], lambda: self._slot(host)):
@@ -229,11 +265,15 @@ class Crawler:
         status: int | None = None
         body = b""
         error: str | None = None
+        broken = False
         headers: httpx.Headers = httpx.Headers()
         final_url = row["url"]
         extra = row["meta"].get("headers") or {}
         try:
-            async with self.client.stream("GET", row["url"], headers=extra) as r:
+            async with (
+                asyncio.timeout(TOTAL_TIMEOUT),
+                self.client.stream("GET", row["url"], headers=extra) as r,
+            ):
                 status, headers, final_url = r.status_code, r.headers, str(r.url)
                 chunks = []
                 size = 0
@@ -243,21 +283,24 @@ class Crawler:
                         raise ValueError("body too large")
                     chunks.append(chunk)
                 body = b"".join(chunks)
-        except (httpx.HTTPError, httpx.InvalidURL, ValueError, UnicodeError) as e:
+        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError) as e:
             error = f"{type(e).__name__}: {e}"[:300]
+            broken = isinstance(e, (httpx.TransportError, httpx.DecodingError, TimeoutError)
+                                ) and not isinstance(e, httpx.UnsupportedProtocol)
         elapsed = int((time.monotonic() - t0) * 1000)
         ok = error is None and status in (200, 206)
         if ok:
             sha = await asyncio.to_thread(rawstore.save, body)
             await self._finish_ok(row, started, elapsed, status, body, sha, headers, final_url)
             return
+        # A connection that breaks inside a 200 answer is as temporary as one that never opened.
+        retry = (status in RETRY_STATUS or broken) and row["attempts"] < MAX_ATTEMPTS
         error = error or f"HTTP {status}"
-        retry = (status is None or status in RETRY_STATUS) and "InvalidURL" not in error
-        retry = retry and row["attempts"] < MAX_ATTEMPTS
         wait = backoff(row["attempts"])
         asked = retry_after_seconds(headers.get("retry-after"))
         if asked is not None:
-            wait = max(wait, min(asked, 3600.0))
+            wait = max(wait, asked)
+            retry = retry and wait <= MAX_HOST_WAIT
         async with self.pool.acquire() as c, c.transaction():
             await self._log_attempt(c, row, started, elapsed, status, len(body), error)
             await c.execute(

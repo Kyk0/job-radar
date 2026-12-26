@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
@@ -13,22 +14,33 @@ from protego import Protego
 from ..config import settings
 
 Wait = Callable[[], Awaitable[None]]
+UNREACHABLE_TTL = 60.0  # seconds before a robots.txt that gave no usable answer is asked for again
+
+
+class RobotsUnreachable(Exception):
+    """No answer, 429 or 5xx. RFC 9309: do not crawl now. It is an outage, not a refusal, so the
+    caller tries again later instead of dropping the site."""
+
+
+def usable(status: int | None) -> bool:
+    return status is not None and status < 500 and status != 429
 
 
 class Robots:
     def __init__(self, pool: asyncpg.Pool, client: httpx.AsyncClient) -> None:
         self.pool = pool
         self.client = client
-        self.cache: dict[str, tuple[Protego | None, bool]] = {}
+        self.cache: dict[str, Protego] = {}
+        self.down: dict[str, float] = {}
         self.locks: dict[str, asyncio.Lock] = {}
 
-    async def _load(self, host: str, wait: Wait | None) -> tuple[Protego | None, bool]:
+    async def _load(self, host: str, wait: Wait | None) -> Protego:
         row = await self.pool.fetchrow(
             "SELECT http_status, body FROM robots "
             "WHERE host=$1 AND fetched_at > now() - interval '24 hours'",
             host,
         )
-        if row is None:
+        if row is None or not usable(row["http_status"]):
             status: int | None = None
             body = ""
             if wait:  # robots.txt counts against the host's rate limit like any other request
@@ -48,22 +60,26 @@ class Robots:
             )
         else:
             status, body = row["http_status"], row["body"] or ""
-        # RFC 9309: 4xx means "no rules", 5xx or no answer means "do not crawl".
-        reachable = status is not None and status < 500
-        return Protego.parse(body), reachable
+        if not usable(status):
+            raise RobotsUnreachable(f"robots.txt: {f'HTTP {status}' if status else 'no answer'}")
+        return Protego.parse(body)  # RFC 9309: any other 4xx means "no rules"; its body is empty here
 
-    async def _get(self, url: str, wait: Wait | None = None) -> tuple[Protego | None, bool]:
+    async def _get(self, url: str, wait: Wait | None = None) -> Protego:
         parts = urlsplit(url)
         host = f"{parts.scheme}://{parts.netloc}"
         async with self.locks.setdefault(host, asyncio.Lock()):
             if host not in self.cache:
-                self.cache[host] = await self._load(host, wait)
+                if time.monotonic() < self.down.get(host, 0):
+                    raise RobotsUnreachable("robots.txt: no usable answer a moment ago")
+                try:
+                    self.cache[host] = await self._load(host, wait)
+                except RobotsUnreachable:
+                    self.down[host] = time.monotonic() + UNREACHABLE_TTL
+                    raise
         return self.cache[host]
 
     async def allowed(self, url: str, wait: Wait | None = None) -> bool:
-        rules, reachable = await self._get(url, wait)
-        return reachable and (rules is None or rules.can_fetch(url, settings.user_agent))
+        return (await self._get(url, wait)).can_fetch(url, settings.user_agent)
 
     async def crawl_delay(self, url: str) -> float | None:
-        rules, _ = await self._get(url)
-        return rules.crawl_delay(settings.user_agent) if rules else None
+        return (await self._get(url)).crawl_delay(settings.user_agent)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
 import asyncpg
@@ -10,6 +11,8 @@ import httpx
 from protego import Protego
 
 from ..config import settings
+
+Wait = Callable[[], Awaitable[None]]
 
 
 class Robots:
@@ -19,7 +22,7 @@ class Robots:
         self.cache: dict[str, tuple[Protego | None, bool]] = {}
         self.locks: dict[str, asyncio.Lock] = {}
 
-    async def _load(self, host: str) -> tuple[Protego | None, bool]:
+    async def _load(self, host: str, wait: Wait | None) -> tuple[Protego | None, bool]:
         row = await self.pool.fetchrow(
             "SELECT http_status, body FROM robots "
             "WHERE host=$1 AND fetched_at > now() - interval '24 hours'",
@@ -28,6 +31,8 @@ class Robots:
         if row is None:
             status: int | None = None
             body = ""
+            if wait:  # robots.txt counts against the host's rate limit like any other request
+                await wait()
             try:
                 r = await self.client.get(host + "/robots.txt", follow_redirects=True)
                 status = r.status_code
@@ -47,16 +52,16 @@ class Robots:
         reachable = status is not None and status < 500
         return Protego.parse(body), reachable
 
-    async def _get(self, url: str) -> tuple[Protego | None, bool]:
+    async def _get(self, url: str, wait: Wait | None = None) -> tuple[Protego | None, bool]:
         parts = urlsplit(url)
         host = f"{parts.scheme}://{parts.netloc}"
         async with self.locks.setdefault(host, asyncio.Lock()):
             if host not in self.cache:
-                self.cache[host] = await self._load(host)
+                self.cache[host] = await self._load(host, wait)
         return self.cache[host]
 
-    async def allowed(self, url: str) -> bool:
-        rules, reachable = await self._get(url)
+    async def allowed(self, url: str, wait: Wait | None = None) -> bool:
+        rules, reachable = await self._get(url, wait)
         return reachable and (rules is None or rules.can_fetch(url, settings.user_agent))
 
     async def crawl_delay(self, url: str) -> float | None:

@@ -195,7 +195,7 @@ class Crawler:
             await asyncio.sleep(5)
 
     async def _robots_ok(self, row: asyncpg.Record, host: str) -> bool:
-        if await self.robots.allowed(row["url"]):
+        if await self.robots.allowed(row["url"], lambda: self._slot(host)):
             delay = await self.robots.crawl_delay(row["url"])
             if delay and delay > self.default_interval:
                 await self.pool.execute(

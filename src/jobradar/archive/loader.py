@@ -239,7 +239,11 @@ class Loader:
         for crawl, rows in by_crawl.items():
             if crawl not in self.run_ids:
                 self.run_ids[crawl] = await runs.get_run(self.pool, "archive", f"archive:{crawl}")
-            added += await enqueue(self.pool, self.run_ids[crawl], rows)
+            new = await enqueue(self.pool, self.run_ids[crawl], rows)
+            added += new
+            if new:  # a run that was finished before has work again
+                await self.pool.execute("UPDATE runs SET status='running', finished_at=NULL "
+                                        "WHERE id=$1 AND status<>'running'", self.run_ids[crawl])
         return added
 
     def time_left(self) -> bool:
@@ -452,8 +456,8 @@ async def finalize(pool: asyncpg.Pool) -> int:
 async def finish_runs(pool: asyncpg.Pool) -> None:
     """Close the runs whose queue is empty. A run with waiting rows stays open for the next start."""
     for r in await pool.fetch(
-            "SELECT id FROM runs r WHERE kind='archive' AND NOT EXISTS (SELECT 1 FROM requests q "
-            "WHERE q.run_id=r.id AND q.status IN ('pending','leased'))"):
+            "SELECT id FROM runs r WHERE kind='archive' AND status='running' "
+            "AND NOT EXISTS (SELECT 1 FROM requests q WHERE q.run_id=r.id AND q.status IN ('pending','leased'))"):
         await runs.finish_run(pool, r["id"])
 
 

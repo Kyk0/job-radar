@@ -113,6 +113,15 @@ async def test_load_resume_and_leave_the_live_run_alone(pool: asyncpg.Pool) -> N
     assert third.fetched == 0
 
     assert await pool.fetchval("SELECT status FROM requests WHERE run_id=$1", live) == "pending"
+    await L.finish_runs(pool)
+    ended = "SELECT array_agg(finished_at ORDER BY id) FROM runs WHERE kind='archive' AND status='done'"
+    before = await pool.fetchval(ended)
+    await L.finish_runs(pool)
+    assert len(before) == 3 and before == await pool.fetchval(ended)  # finished runs keep their time
+    extra = page("CC-1", length=1, offset=5)
+    await third.add([(sid, extra)])
+    assert await pool.fetchval("SELECT status FROM runs WHERE run_key='archive:CC-1'") == "running"
+    await pool.execute("DELETE FROM requests WHERE url=$1", extra.record_url)
     rows = await pool.fetch("SELECT (captured_at AT TIME ZONE 'UTC')::date::text, parse_status, origin "
                             "FROM captures ORDER BY 1")
     assert [tuple(r) for r in rows] == [(f"2026-0{n}-01", "ok", "archive") for n in (1, 2, 3)]

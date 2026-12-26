@@ -38,7 +38,7 @@ with DAG(
         )
 
     discover = step("discover", "jobradar discover")
-    fetch = step("fetch", f"jobradar fetch --max-hours 11 --run-key {KEY}", hours=12)
+    fetch = step("fetch", f"jobradar fetch --max-hours 4 --run-key {KEY}", hours=5)
     parse = step("parse", "jobradar parse", hours=2)
     mirrors = step("drop_mirrors", "python -m jobradar.pipeline.mirrors")
     finalize = step("finalize", f"jobradar finalize --run-key {KEY}")

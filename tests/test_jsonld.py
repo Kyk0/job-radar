@@ -78,3 +78,14 @@ def test_listing_without_links_is_an_error() -> None:
 
 def test_canonical_url() -> None:
     assert jsonld.canonical_url("HTTPS://Acme.example:443/a?utm_source=1&id=5#x") == "https://acme.example/a?id=5"
+
+
+def test_site_country_only_from_national_domains() -> None:
+    assert jsonld.site_country("https://www.acme.lt/karjera") == "LT"
+    assert jsonld.site_country("https://jobs.acme.co.uk/") == "GB"
+    assert jsonld.site_country("https://acme.eu/") is None
+
+
+def test_same_site() -> None:
+    assert jsonld.same_site("https://www.acme.lt/a", "https://jobs.acme.lt/b")
+    assert not jsonld.same_site("https://acme.lt/a", "https://board.example/b")

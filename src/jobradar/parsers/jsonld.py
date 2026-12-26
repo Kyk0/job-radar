@@ -44,6 +44,16 @@ def same_site(a: str, b: str) -> bool:
     return site_key(urlsplit(a).hostname or "") == site_key(urlsplit(b).hostname or "")
 
 
+COUNTRY_TLDS = set("lt lv ee pl fi se dk no de nl be fr es it at ch cz ie pt uk sk hu ro si hr is lu bg gr".split())
+
+
+def site_country(url: str) -> str | None:
+    """Country of a national domain. The last resort when a company's own page names no country, as
+    small national employers rarely do; .com and .eu say nothing."""
+    tld = (urlsplit(url).hostname or "").rsplit(".", 1)[-1].lower()
+    return {"uk": "GB"}.get(tld, tld.upper()) if tld in COUNTRY_TLDS else None
+
+
 def canonical_url(url: str) -> str:
     """The same page always gets the same text: no fragment, no tracking parameters."""
     p = urlsplit(url.strip())

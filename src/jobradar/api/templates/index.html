@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% macro checks(name, options, chosen, counts) %}
+{% for value, label in options.items() %}
+<label class="check"><input type="checkbox" name="{{ name }}" value="{{ value }}"{% if value in chosen %} checked{% endif %}> <span>{{ label }}</span> <span class="n">{{ "{:,}".format(counts.get(value, 0)) }}</span></label>
+{% endfor %}
+{% endmacro %}
+{% macro picker(name, legend, options) %}
+<fieldset class="picker">
+<legend>{{ legend }}</legend>
+<input type="search" class="find" aria-label="Find in list: {{ legend }}" placeholder="Find" autocomplete="off" hidden>
+<div class="scroll" tabindex="-1">
+{% for o in options %}
+<label class="check"><input type="checkbox" name="{{ name }}" value="{{ o.value }}"{% if o.on %} checked{% endif %}> <span>{{ o.label }}</span> <span class="n">{{ "{:,}".format(o.count) }}</span></label>
+{% endfor %}
+</div>
+</fieldset>
+{% endmacro %}
+{% block title %}{% if p.q %}{{ p.q }} – {% endif %}Job Radar{% endblock %}
+{% block body %}
+<form id="search" action="/" method="get" role="search">
+<header class="bar">
+<a class="name" href="/">Job Radar</a>
+<div class="ask">
+<label class="sr" for="q">Search titles and descriptions</label>
+<input id="q" name="q" type="search" value="{{ p.q or '' }}" maxlength="200" placeholder="Title, skill or &quot;exact phrase&quot;" autocomplete="off">
+<button type="submit">Search</button>
+</div>
+<p class="when">{% if stats.last_collected_at %}Collected from company career pages, last on <time datetime="{{ stats.last_collected_at.isoformat() }}">{{ stats.last_collected_at.strftime("%Y-%m-%d %H:%M") }} UTC</time>. {{ "{:,}".format(stats.open_jobs) }} open jobs at {{ "{:,}".format(stats.companies_with_open_jobs) }} companies.{% else %}Nothing has been collected yet.{% endif %}</p>
+</header>
+<div class="layout">
+<details class="filters" open>
+<summary>Filters</summary>
+<div class="groups">
+<div class="field">
+<label for="sort">Sort by</label>
+<select id="sort" name="sort">
+<option value="">Automatic</option>
+<option value="date"{% if p.sort == "date" %} selected{% endif %}>Newest</option>
+<option value="relevance"{% if p.sort == "relevance" %} selected{% endif %}>Best match</option>
+</select>
+</div>
+<div class="field">
+<label for="age">Published</label>
+<select id="age" name="posted_within_days">
+<option value="">Any time</option>
+{% for d, label in AGES.items() %}<option value="{{ d }}"{% if p.posted_within_days == d %} selected{% endif %}>{{ label }}</option>{% endfor %}
+{% if p.posted_within_days and p.posted_within_days not in AGES %}<option value="{{ p.posted_within_days }}" selected>Last {{ p.posted_within_days }} days</option>{% endif %}
+</select>
+</div>
+<div class="field">
+<label for="company">Company</label>
+<input id="company" name="company" value="{{ p.company or '' }}" maxlength="100" autocomplete="off">
+</div>
+<fieldset><legend>Workplace</legend>{{ checks("workplace", WORKPLACES, p.workplace, workplace_counts) }}</fieldset>
+{{ picker("country", "Country", countries) }}
+<fieldset><legend>Level in title</legend>{{ checks("level", LEVELS, p.level, level_counts) }}</fieldset>
+{{ picker("skills", "Skills (all of them)", skills) }}
+<fieldset><legend>Show</legend>
+<label class="check"><input type="checkbox" name="alerted" value="true"{% if p.alerted %} checked{% endif %}> <span>Only matches for my profile</span> <span class="n">{{ "{:,}".format(stats.alerts) }}</span></label>
+<label class="check"><input type="checkbox" name="include_duplicates" value="true"{% if p.include_duplicates %} checked{% endif %}> <span>Duplicates too</span></label>
+</fieldset>
+{% if p.remote is not none %}<input type="hidden" name="remote" value="{{ p.remote|lower }}">{% endif %}
+{% if p.include_closed %}<input type="hidden" name="include_closed" value="true">{% endif %}
+<button type="submit" class="apply">Show jobs</button>
+</div>
+</details>
+<main>{% include "_results.html" %}</main>
+<aside id="pane" aria-label="Job details" tabindex="-1"><p class="muted hint">Select a job to read it here.</p></aside>
+</div>
+</form>
+{% endblock %}

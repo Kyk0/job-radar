@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ job.title }}, {{ job.company }} – Job Radar{% endblock %}
+{% block body %}
+<header class="bar"><a class="name" href="/">Job Radar</a> <a class="back" href="/">All jobs</a></header>
+<main class="single">{% include "_job.html" %}</main>
+{% endblock %}

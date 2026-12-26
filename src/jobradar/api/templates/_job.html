@@ -1,0 +1,41 @@
+<article class="detail">
+<h1 tabindex="-1">{{ job.title }}</h1>
+<p class="where"><strong>{{ job.company }}</strong>{% if job.location %} · {{ job.location }}{% endif %}</p>
+{% if not job.is_open %}
+<p class="note">{% if job.closed_at %}This job is closed. It was gone from the company's page on {{ job.closed_at|day }}.{% else %}This job is not open. It comes from an archived copy of the company's page, last seen on {{ job.last_seen_at|day }}.{% endif %}</p>
+{% endif %}
+{% if job.url %}
+<p><a class="button" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Open on the company's page <span aria-hidden="true">↗</span></a></p>
+{% endif %}
+<dl>
+{% if job.published_at %}<dt>Published</dt><dd>{{ job.published_at|day }}</dd>{% endif %}
+<dt>First seen</dt><dd>{{ job.first_seen_at|day }}</dd>
+<dt>Last seen</dt><dd>{{ job.last_seen_at.strftime("%Y-%m-%d %H:%M") }} UTC</dd>
+{% if job.country %}<dt>Country</dt><dd>{{ job.country|country }}</dd>{% endif %}
+{% if job.workplace %}<dt>Workplace</dt><dd>{{ WORKPLACES.get(job.workplace, job.workplace) }}</dd>{% endif %}
+{% if job.level %}<dt>Level</dt><dd>{{ LEVELS.get(job.level, job.level) }}</dd>{% endif %}
+{% if job.employment_type %}<dt>Type</dt><dd>{{ job.employment_type }}</dd>{% endif %}
+{% if job.department %}<dt>Department</dt><dd>{{ job.department }}</dd>{% endif %}
+{% if job|money %}<dt>Salary</dt><dd>{{ job|money }}</dd>{% endif %}
+{% if job.skills %}<dt>Skills found</dt><dd>{% for s in job.skills %}{{ s|skill }}{{ ", " if not loop.last }}{% endfor %}</dd>{% endif %}
+<dt>Source</dt><dd>{{ job.source_kind|replace("_", " ") }}</dd>
+</dl>
+{% for a in job.alerts %}
+<section class="match">
+<h2>Matches your profile: {{ a.score|round|int }} points</h2>
+<ul>{% for r in a.reasons %}<li><span class="pts">+{{ r.points }}</span> {{ r.why }}</li>{% endfor %}</ul>
+</section>
+{% endfor %}
+{% if job.duplicates %}
+<section class="copies">
+<h2>Also posted as</h2>
+<ul>{% for d in job.duplicates %}<li><a href="/jobs/{{ d.id }}">{{ d.title }}</a>, {{ d.company }}{% if d.location %}, {{ d.location }}{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+<h2>Description</h2>
+{% if job.description %}
+<div class="text">{{ job.description }}</div>
+{% else %}
+<p class="muted">The company's page gave no description.</p>
+{% endif %}
+</article>

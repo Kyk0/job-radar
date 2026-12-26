@@ -1,0 +1,89 @@
+# What kind of job you want to be alerted about. Read by: python -m jobradar.pipeline.alerts
+#
+# IMPORTANT: every value below is an ASSUMPTION made while building the project, from one sentence:
+# "web scraping and data engineering jobs using Python". Change whatever is wrong and run the command
+# again. Jobs you were already alerted about are not repeated; if you want a fresh start after a big
+# change, give the profile a new name.
+#
+# How a job is judged:
+#   1. It must pass every rule marked MUST. One failure and the job is dropped.
+#   2. The points of the other rules are added up. Jobs with at least `min_score` become alerts.
+# The points a job got, and why, are saved with the alert and shown on the job page.
+
+name: scraping-data-engineering
+
+# The lowest score that becomes an alert. Raise it for fewer and better alerts.
+min_score: 50
+
+# MUST: published at most this many days ago. If the company gives no publish date, the day we first
+# saw the job is used instead. Half of the open jobs in the first collection were older than 73 days, so
+# a short limit would hide many jobs that the companies still list as open.
+max_age_days: 90
+
+# Words in the title. The best matching group counts, once. Upper/lower case and accents do not matter.
+# A title that matches nothing gets 0 points but is not dropped.
+titles:
+  - points: 45
+    phrases: [web scraping, scraping, scraper, crawler, crawling, data extraction, data acquisition,
+              data collection, data mining]
+  - points: 40
+    phrases: [data engineer, data engineering, etl developer, etl engineer, python developer,
+              python engineer, big data developer]
+  - points: 25
+    phrases: [data platform, data infrastructure, data pipeline, data developer, analytics engineer,
+              database engineer, automation engineer]
+  - points: 15
+    phrases: [backend engineer, backend developer, back end engineer, back end developer,
+              software engineer, software developer, integration engineer]
+
+skills:
+  # MUST: the job text has all of these. Names as in the Skills filter of the search page.
+  must_have: [python]
+  # MUST: at least one of these. Each one found adds its points, up to `any_of_limit` together.
+  any_of:
+    web scraping: 20
+    scrapy: 15
+    playwright: 5
+    selenium: 5
+    etl: 8
+    airflow: 8
+    sql: 6
+    postgresql: 6
+    dbt: 4
+    spark: 4
+    kafka: 4
+    bigquery: 3
+    snowflake: 3
+    pandas: 3
+    docker: 2
+  any_of_limit: 30
+
+# MUST: none of these words in the title.
+excluded_title_words: [frontend, front end, sales, marketing, recruiter, account executive, customer success,
+                       support, teacher, professor, unpaid, robotic, mechanical, electrical]
+
+# MUST: none of these phrases anywhere in the job text.
+excluded_text: [security clearance, us citizenship, u.s. citizen, must be authorized to work in the us]
+
+# MUST: the job is in one of these countries (any workplace), or it is remote in Europe.
+countries: {LT: 20, LV: 20, EE: 20}
+
+remote:
+  # Remote, and the location names a region that includes the Baltics.
+  region_words: [europe, european union, eu, emea, worldwide, world wide, global, anywhere, baltics]
+  region_points: 15
+  # Remote, but listed under another European country. Many of these companies hire only people who live
+  # in that country, so the points are lower. Use [] to drop these jobs.
+  countries: [PL, FI, SE, DK, "NO", DE, NL, BE, LU, FR, ES, PT, IT, IE, GB, AT, CH, CZ, SK, HU, RO, BG,
+              GR, HR, SI, CY, MT, IS]
+  country_points: 8
+  # The location says only "Remote". Often this means the company's home country: check it.
+  unclear_ok: true
+  unclear_points: 0
+
+# MUST: the level found in the title is one of these. "unknown" means that the title has no level,
+# which is true for most jobs. Also possible: intern, lead, manager, director, executive.
+levels: {junior: 10, mid: 10, unknown: 5, senior: 0}
+
+# Extra points for a job published in the last `days` days.
+fresh: {days: 7, points: 5}

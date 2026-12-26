@@ -94,7 +94,11 @@ HARMLESS_PARAM = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class Page:
-    """What a URL says about a job board. page_type is None if only the token is useful."""
+    """What a URL says about a job board. page_type is None if only the token is useful.
+
+    partial marks a page that cannot be read as the full job list (filtered, paginated, a teaser) or
+    that holds no job data at all.
+    """
 
     kind: str
     token: str
@@ -127,10 +131,11 @@ RULES: dict[str, tuple[PathRule, ...]] = {
     "lever_api": (_rule("feed", r"/?"), _rule("detail", rf"/({UUID})/?")),
     "ashby": (_rule("listing", r"/?"), _rule("detail", rf"/({UUID})/?")),
     "ashby_api": (_rule("feed", r"/?"),),
+    # The HTML pages are empty shells filled by JavaScript; only the .md versions hold job data.
     "workable": (
-        _rule("listing", r"/?"),
+        _rule("listing", r"/?", partial=True),
         _rule("feed", r"/jobs\.md"),
-        _rule("detail", r"/j/([0-9A-F]{10})/?"),
+        _rule("detail", r"/j/([0-9A-F]{10})/?", partial=True),
         _rule("detail", r"/jobs/view/([0-9A-F]{10})\.md"),
     ),
     "workable_api": (_rule("feed", r"(?:/jobs)?/?"),),
@@ -217,7 +222,7 @@ def _classify(kind: str, rules: str, token: str, rest: str, query: str) -> Page:
         if match := rule.pattern.fullmatch(rest):
             if rule.page_type == "detail":
                 external_id = next(group for group in match.groups() if group)
-                return Page(kind, token, "detail", unquote(external_id))
+                return Page(kind, token, "detail", unquote(external_id), rule.partial)
             partial = rule.partial or _is_filtered(query)
             return Page(kind, token, rule.page_type, partial=partial)
     return Page(kind, token)

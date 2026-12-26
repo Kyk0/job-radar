@@ -193,6 +193,8 @@ def test_retry_after_formats() -> None:
          Page("teamtailor", "acme.na", "detail", "77")),
         ("https://acme.teamtailor.com/", Page("teamtailor", "acme", "listing", partial=True)),
         ("https://apply.workable.com/acme/j/F04C00786F/",
+         Page("workable", "acme", "detail", "F04C00786F", partial=True)),
+        ("https://apply.workable.com/acme/jobs/view/F04C00786F.md",
          Page("workable", "acme", "detail", "F04C00786F")),
         ("https://acme.breezy.hr/p/ae5c579d462a-teacher",
          Page("breezy", "acme", "detail", "ae5c579d462a")),

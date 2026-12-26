@@ -80,14 +80,18 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
                      min(captured_at) AS first_captured_at,
                      count(*) FILTER (WHERE parse_status IN ('error','pending')) AS bad_parse,
                      bool_and(coalesce((meta->>'complete')::boolean, false)) AS complete
-              FROM captures WHERE run_id=$1 AND origin='live' AND page_type<>'detail' GROUP BY 1)
+              FROM captures WHERE run_id=$1 AND origin='live' AND page_type<>'detail' GROUP BY 1),
+            -- One pass over the snapshots. A subquery per source took hours with 330,000 jobs.
+            cnt AS (
+              SELECT k.source_id, count(*) AS jobs FROM job_snapshots js
+              JOIN captures k ON k.id=js.capture_id WHERE k.run_id=$1 GROUP BY 1)
             SELECT req.*, cap.n, cap.captured_at, cap.first_captured_at, cap.bad_parse,
               cap.complete, coalesce(det.bad_detail, 0) AS bad_detail,
-              (SELECT count(*) FROM job_snapshots js JOIN captures k ON k.id=js.capture_id
-                WHERE k.source_id=req.source_id AND k.run_id=$1) AS jobs,
+              coalesce(cnt.jobs, 0) AS jobs,
               (SELECT p.job_count FROM source_snapshots p WHERE p.source_id=req.source_id
                 AND p.origin='live' AND p.run_id<>$1 ORDER BY snapshot_date DESC LIMIT 1) AS prev
             FROM req LEFT JOIN cap USING (source_id) LEFT JOIN det USING (source_id)
+            LEFT JOIN cnt USING (source_id)
             """, run_id)
         await c.execute(
             """

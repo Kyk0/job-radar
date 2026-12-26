@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Protocol
 
 import httpx
+import psycopg
 import zstandard
 
 log = logging.getLogger(__name__)
@@ -91,6 +92,32 @@ def retry_after_seconds(header: str | None, now: float) -> float | None:
         return None
 
 
+def reserve_shared_slot() -> float:
+    """Reserve the next slot for data.commoncrawl.org in host_state and return the seconds to wait.
+
+    The archive loader uses the same row, so both together stay within one limit. Without a database
+    (first setup, tests) only the local interval of the fetcher applies.
+    """
+    from jobradar.config import settings  # not needed to read cached index files
+
+    query = """
+        INSERT INTO host_state AS h (host_key, interval_s, next_slot)
+        VALUES ('data.commoncrawl.org', 1.0, clock_timestamp() + interval '1 second')
+        ON CONFLICT (host_key) DO UPDATE SET next_slot =
+          greatest(h.next_slot, clock_timestamp(), coalesce(h.blocked_until, '-infinity'))
+          + make_interval(secs => h.interval_s)
+        RETURNING extract(epoch FROM
+          next_slot - make_interval(secs => interval_s) - clock_timestamp())::float8
+    """
+    try:
+        with psycopg.connect(settings.dsn, connect_timeout=5) as conn:
+            row = conn.execute(query).fetchone()
+    except psycopg.OperationalError:
+        log.debug("no database, using the local request interval only")
+        return 0.0
+    return max(0.0, float(row[0])) if row else 0.0
+
+
 class HttpFetcher:
     """Sequential GETs with a minimum interval between requests and exponential backoff."""
 
@@ -100,6 +127,7 @@ class HttpFetcher:
         min_interval: float = 1.1,
         attempts: int = 7,
         sleep: Callable[[float], None] = time.sleep,
+        reserve: Callable[[], float] | None = None,
     ) -> None:
         self._client = client or httpx.Client(
             base_url=BASE_URL,
@@ -109,6 +137,8 @@ class HttpFetcher:
         self._min_interval = min_interval
         self._attempts = attempts
         self._sleep = sleep
+        # An injected client means a test: do not touch the shared limit then.
+        self._reserve = reserve or (reserve_shared_slot if client is None else lambda: 0.0)
         self._last = float("-inf")
         self.requests = 0
         self.failures = 0
@@ -121,6 +151,7 @@ class HttpFetcher:
         problem = ""
         for attempt in range(self._attempts):
             self._sleep(max(0.0, self._last + self._min_interval - time.monotonic()))
+            self._sleep(self._reserve())
             self._last = time.monotonic()
             self.requests += 1
             wait: float | None = None

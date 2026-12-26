@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -19,7 +20,7 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser
 
 from ..discovery.career_pages import TITLE_WORD
-from ..parsers.jsonld import GENERIC_TEXT, _text, canonical_url, page_links, postings
+from ..parsers.jsonld import GENERIC_TEXT, _text, canonical_url, link_text, page_links, postings
 from ..text import fold, html_to_text, norm_title
 
 MIN_DETAIL_PASS = 0.8       # share of job pages where id, URL, title and text are all right
@@ -120,12 +121,12 @@ def _parent(url: str) -> str:
     return url.rstrip("/").rpartition("/")[0]
 
 
-def _looks_like_job(p: SavedPage) -> bool:
+def looks_like_job(url: str, body: bytes) -> bool:
     """Used only for opened pages that the parser does not list: the finder also saves odd pages, and
     leaving those out is right. JobPosting data or a word such as 'engineer' in the heading decides."""
-    if NOT_A_JOB.search(urlsplit(p.url).path):
+    if NOT_A_JOB.search(urlsplit(url).path):
         return False
-    kind, titles = reference_title(LexborHTMLParser(p.body))
+    kind, titles = reference_title(LexborHTMLParser(body))
     return kind == "jsonld" or any(TITLE_WORD.search(fold(t)) for t in titles)
 
 
@@ -161,12 +162,16 @@ def evaluate(
     listed: dict[str, dict[str, Any]] = {}  # canonical job URL -> item from a listing
     opened = {canonical_url(p.url) for p in pages if p.type == "detail"}
     n_listed = 0
+    repeated = ""
+    finder: dict[str, str] = {}  # link texts as the page finder reads them, without the parser
     count_seen: list[bool] = []
     for p, r, r2 in zip(pages, results, again, strict=True):
         if p.type == "detail":
             continue
         name = Path(p.path).name
         mine = p.url in scored
+        for u, node in page_links(LexborHTMLParser(p.body), p.url):
+            finder[u] = finder.get(u) or link_text(node)
         if "error" in r:
             if mine:
                 fail("exception", f"{name}: {r['error']}")
@@ -189,7 +194,7 @@ def evaluate(
             fail("duplicate_ids", f"{name}: {len(ids) - len(set(ids))} repeated external_id values")
         titles = [norm_title(j.get("title") or "") for j in jobs]
         if len(titles) >= 4 and max(titles.count(t) for t in set(titles)) / len(titles) > MAX_SAME_TITLE:
-            fail("same_title", f"{name}: most items have the same title {titles[0]!r}")
+            repeated = f"{name}: most items have the same title {titles[0]!r}"
         menu = [j["url"] for j in jobs if canonical_url(str(j.get("url"))) in nav
                 and _parent(canonical_url(str(j.get("url")))) not in {_parent(u) for u in opened}]
         if len(menu) / len(jobs) > MAX_NAV_SHARE:
@@ -211,14 +216,17 @@ def evaluate(
             count_seen.append(len(jobs) in numbers or (len(sitemap) in numbers))
 
     details = [(p, r) for p, r in zip(pages, results, strict=True)
-               if p.type == "detail" and (canonical_url(p.url) in listed or _looks_like_job(p))]
+               if p.type == "detail" and (canonical_url(p.url) in listed or looks_like_job(p.url, p.body))]
     reachable = [canonical_url(p.url) in listed for p, _ in details]
     recall = sum(reachable) / len(details) if details else 0.0
     if listed and recall < MIN_LISTING_RECALL and len(details) - sum(reachable) > MAX_UNLISTED:
         missing = [p.url for (p, _), ok in zip(details, reachable, strict=True) if not ok and p.url in scored]
         fail("listing_recall", f"the listing pages give {sum(reachable)} of {len(details)} known job pages; "
              f"compare job.url with the job page URLs. Missing: {missing[:3]}")
-    good = checked = title_ok = title_n = 0
+    good = checked = title_ok = title_n = images = 0
+    # Lines that only one job page has are the job; lines on several pages are the frame of the site.
+    page_lines = {p.url: set(html_to_text(p.body.decode("utf-8", "replace")).split("\n")) for p, _ in details}
+    shared = Counter(line for lines in page_lines.values() for line in lines)
     kinds: dict[str, int] = {}
     texts: dict[str, str] = {}  # listing title -> description
     for p, r in details:
@@ -230,8 +238,16 @@ def evaluate(
         checked += 1
         name = Path(p.path).name
         kind, accepted = reference_title(LexborHTMLParser(p.body))
+        lines = page_lines[p.url]
+        seen = finder.get(canonical_url(p.url), "")
+        if kind != "jsonld" and seen and not any(title_agrees(seen, [t]) for t in accepted) and any(
+                similar(seen, line) >= MIN_TITLE_SIMILARITY for line in lines):
+            # No heading holds the title, but the link text of the list is a line of the job page.
+            kind, accepted = "link text", [seen]
         kinds[kind] = kinds.get(kind, 0) + 1
-        bad = _detail_errors(r, item, accepted)
+        own_text = "\n".join(line for line in lines if shared[line] == 1)
+        bad = _detail_errors(r, item, accepted, image_ad=len(own_text) < MIN_DESCRIPTION)
+        images += len(own_text) < MIN_DESCRIPTION
         for category, message in bad:
             fail(category, f"{name}: {message}")
         good += not bad
@@ -239,7 +255,9 @@ def evaluate(
             texts[str(item.get("title"))] = html_to_text(r["jobs"][0].get("description_html"))
         title_n += 1
         title_ok += title_agrees(str(item.get("title")), [*accepted, *(str(j.get("title")) for j in r.get("jobs", []))])
-    if len(texts) >= 2 and len(set(texts.values())) == 1:
+    if repeated and title_ok < title_n:
+        fail("same_title", repeated)
+    if len(texts) >= 2 and any(texts.values()) and len(set(texts.values())) == 1:
         fail("same_text", "every job page gives the same description; return the text of the job itself")
     share = good / checked if checked else 0.0
     if checked < MIN_HOLDOUT_DETAILS:
@@ -250,7 +268,7 @@ def evaluate(
     hits = sum(u in in_sitemap for u in listed)
     numbers_out = {
         "listed": n_listed, "listing_recall": round(recall, 3), "details_checked": checked,
-        "details_ok": good, "detail_share": round(share, 3), "listing_titles_ok": title_ok,
+        "details_ok": good, "detail_share": round(share, 3), "listing_titles_ok": title_ok, "ads_without_text": images,
         "reference": max(kinds, key=lambda k: kinds[k]) if kinds else None, "reference_pages": kinds,
         "sitemap_urls": len(in_sitemap), "listed_in_sitemap": hits if in_sitemap else None,
         "page_count_agrees": any(count_seen) if count_seen else None, "categories": sorted(set(cats)),
@@ -260,7 +278,10 @@ def evaluate(
     return Report(not hard and share >= MIN_DETAIL_PASS, msgs, sorted(set(cats)), numbers_out)
 
 
-def _detail_errors(r: dict[str, Any], item: dict[str, Any], accepted: list[str]) -> list[tuple[str, str]]:
+def _detail_errors(
+    r: dict[str, Any], item: dict[str, Any], accepted: list[str], image_ad: bool,
+) -> list[tuple[str, str]]:
+    """image_ad: the page itself has almost no text of its own, so an empty description is correct."""
     if "error" in r:
         return [("detail_exception", r["error"])]
     if len(r["jobs"]) != 1:
@@ -275,7 +296,7 @@ def _detail_errors(r: dict[str, Any], item: dict[str, Any], accepted: list[str])
     if not title_agrees(str(j.get("title") or ""), accepted):
         out.append(("detail_title", f"title {j.get('title')!r} does not agree with the page heading"))
     text = html_to_text(j.get("description_html"))
-    if len(text) < MIN_DESCRIPTION:
+    if len(text) < MIN_DESCRIPTION and not image_ad:
         out.append(("detail_text", f"description has {len(text)} characters, expected at least {MIN_DESCRIPTION}"))
     return out
 

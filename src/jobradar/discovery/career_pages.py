@@ -297,6 +297,10 @@ def find_platform(page: Page) -> tuple[str, str] | None:
     return None
 
 
+def few_links(page: Page) -> bool:
+    return len({u for u, _ in page_links(page.tree, page.final_url)}) < 8
+
+
 def career_links(page: Page, pattern: re.Pattern[str] = CAREER) -> list[str]:
     """Links whose text or URL means 'careers', best first."""
     scored: dict[str, float] = {}
@@ -490,11 +494,15 @@ async def follow(client: SiteClient, home: Page, js: bool) -> tuple[Check | None
 
 
 async def check_site(client: SiteClient, website: str, js: bool = False) -> Check:
-    home = await client.get(website, "home", js=js)
+    home = await client.get(website, "home")
     if not home.ok and home.status is None and website.startswith("http://") and home.error != "robots":
-        home = await client.get("https://" + website[7:], "home", js=js)
+        home = await client.get("https://" + website[7:], "home")
     if not home.ok:
         return _failed(home)
+    if js and few_links(home):  # the menu itself is built by a script
+        home = await client.get(home.final_url, "home", js=True)
+        if not home.ok:
+            return _failed(home)
     problem, listing, group = await follow(client, home, js)
     if problem:
         return problem
@@ -571,15 +579,28 @@ async def store(pool: asyncpg.Pool, company_id: int, website: str, c: Check, js:
         c.needs_js or (js and c.outcome == "candidate"), c.link_re, c.pages, c.sitemap_jobs)
 
 
+async def worth_rendering(pool: asyncpg.Pool, run_id: int, row: asyncpg.Record) -> bool:
+    """A career page without a job list, or a home page that is empty without scripts. A home page with
+    a normal menu and no career link has no career page, so a browser would only waste requests."""
+    if row["outcome"] == "no_job_list":
+        return True
+    meta = await pool.fetchval("SELECT meta FROM requests WHERE run_id=$1 AND url_hash=md5($2) AND http_status=200",
+                               run_id, row["website"])
+    if not meta or not meta.get("sha"):
+        return False
+    return few_links(Page("", meta["final_url"], 200, rawstore.load(meta["sha"])))
+
+
 async def run(countries: Iterable[str] | None, limit: int | None, parallel: int, js: bool,
               redo: list[str] | None) -> Counter[str]:
     pool = await db.create_pool(20)
     run_id = await get_run(pool, "validate", f"validate:career:{datetime.now(UTC).date()}")
     if js:  # second pass: pages that show no jobs without JavaScript
         rows = await pool.fetch(
-            "SELECT c.id, c.website, c.country FROM companies c JOIN career_checks k ON k.company_id=c.id "
+            "SELECT c.id, c.website, c.country, k.outcome FROM companies c JOIN career_checks k ON k.company_id=c.id "
             "WHERE k.outcome IN ('no_job_list','no_career_link') AND k.detail IS DISTINCT FROM 'rendered' "
             "AND ($1::text[] IS NULL OR c.country = ANY($1)) ORDER BY c.id LIMIT $2", countries, limit)
+        rows = [r for r in rows if await worth_rendering(pool, run_id, r)]
     else:
         rows = await pool.fetch(
             "SELECT c.id, c.website, c.country FROM companies c LEFT JOIN career_checks k ON k.company_id=c.id "

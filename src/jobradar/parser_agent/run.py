@@ -33,7 +33,7 @@ from ..config import ROOT, VAR
 from ..parsers import base, jsonld
 from ..parsers.jsonld import canonical_url
 from ..parsers.registry import SITES
-from .evaluate import Report, SavedPage, evaluate, home_links
+from .evaluate import Report, SavedPage, evaluate, home_links, looks_like_job
 from .static_check import problems
 
 log = logging.getLogger("jobradar.parser_agent")
@@ -41,7 +41,7 @@ log = logging.getLogger("jobradar.parser_agent")
 ATTEMPTS_DIR = VAR / "parser_agent" / "attempts"
 BOXES = VAR / "parser_agent" / "boxes"
 MAX_ATTEMPTS = 3
-HARNESS = "2"  # raise it when the rules change: sites that failed under older rules get a new chance
+HARNESS = "3"  # raise it when the rules change: sites that failed under older rules get a new chance
 AGENT_TIMEOUT = 600
 AGENT_BUDGET_USD = "1.0"
 HERE = Path(__file__).parent
@@ -56,7 +56,9 @@ def split(pages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[
     more = [p for p in pages if p["type"] == "page"]
     details = [p for p in pages if p["type"] == "detail"]
     train, holdout = listing + more[:1], more[1:]
-    # From three job pages on, two are for training: one example does not show what varies.
+    # Pages that look like jobs are shared out first, so that neither side is left with odd pages only.
+    # The first two are for training: one example does not show what varies.
+    details.sort(key=lambda d: not d.get("likely", True))
     train += details[:2] + details[2::2][1:]
     holdout += [d for d in details if d not in train]
     return train, holdout
@@ -97,7 +99,9 @@ class Site:
         self.dir = VAR / "parser_agent" / "pages" / self.slug
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True)
-        train, holdout = split(row["pages"])
+        pages = [p | {"likely": looks_like_job(p["url"], rawstore.load(p["sha"]))} if p["type"] == "detail" else p
+                 for p in row["pages"]]
+        train, holdout = split(pages)
         self.train = self._write(train, "train")
         self.holdout = self._write(holdout, "holdout")
         self.nav = nav
@@ -276,7 +280,7 @@ async def load_sites(pool: asyncpg.Pool, limit: int | None, only: list[str] | No
     return list(await pool.fetch(
         "SELECT k.*, c.name, c.country, c.website FROM career_checks k JOIN companies c ON c.id=k.company_id "
         "WHERE k.outcome='candidate' AND ($2::text[] IS NOT NULL OR NOT EXISTS (SELECT 1 FROM parser_attempts a "
-        "  WHERE a.site=k.site AND (a.status='accepted' OR a.reason LIKE 'agent: no job list%' "
+        "  WHERE a.site=k.site AND (a.status='accepted' OR (a.reason LIKE 'agent: no job list%' AND a.started_at>k.checked_at) "
         "    OR a.agent LIKE '%harness ' || $3))) "
         "AND ($2::text[] IS NULL OR k.site = ANY($2)) "
         "ORDER BY c.country NOT IN ('LT','LV','EE'), c.id LIMIT $1", limit, only, HARNESS))

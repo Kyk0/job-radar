@@ -85,7 +85,7 @@ def test_good_parser_passes(tmp_path: Path, pages: list[SavedPage]) -> None:
 
 @pytest.mark.parametrize("old,new,category", [
     ('"ul.jobs a"', '"a"', "exception"),                                  # /about has no id
-    ("a.text())\n", "'Job offer')\n", "same_title"),
+    ("a.text())\n", "'Job offer')\n", "listing_title"),
     ("ParsedJob(job_id(ctx.url), ctx.url", "ParsedJob('x' + job_id(ctx.url), ctx.url", "detail_id"),
     ("ParsedJob(job_id(ctx.url), ctx.url", "ParsedJob(job_id(ctx.url), ctx.url + '?a=1'", "detail_url"),
     ('tree.css_first("h1").text()', '"Careers at A"', "detail_title"),

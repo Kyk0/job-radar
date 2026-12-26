@@ -35,7 +35,7 @@ employment_type, salary_* if the page states them.
 Rules:
 - Allowed imports: re, json, html, datetime, urllib.parse, selectolax.lexbor (LexborHTMLParser), dateutil,
   jobradar.parsers.base. No files, network, eval, getattr or dunder attributes.
-- description_html must be the text of this one job. If the advert is only an image, leave it empty; do not fill it with
+- description_html must be the text of this one job. If the advert is only an image or a file, leave it empty; do not fill it with
   general text about the company.
 - Never return names, emails or phones of contact persons in any field.
 - Other jobs and pages of the same site that you cannot see will be used to judge the parser. Do not hard-code titles,

@@ -20,7 +20,12 @@ SELECT count(DISTINCT rs.source_id) AS boards, count(DISTINCT s.company_id) AS c
 FROM repost_sources rs JOIN sources s ON s.id=rs.source_id;
 
 \echo '2. Reposted jobs by kind (a job counts once per kind) and share of all jobs of the sample'
-WITH r AS (SELECT kind, old_job_id FROM reposts UNION ALL SELECT 'any kind', old_job_id FROM reposts)
+WITH r AS (
+  SELECT kind, old_job_id FROM reposts UNION ALL SELECT 'any kind', old_job_id FROM reposts
+  -- "nearly the same" can also be a template that an agency fills in for another client
+  UNION ALL SELECT CASE WHEN (evidence->>'same_hash')::boolean THEN 'new_id: exactly the same text'
+                        ELSE 'new_id: nearly the same text' END, old_job_id
+  FROM reposts WHERE kind='new_id_same_text')
 SELECT kind, count(*) AS events, count(DISTINCT old_job_id) AS jobs,
   round(100.0*count(DISTINCT old_job_id)/(SELECT nullif(count(*),0) FROM covered),2) AS pct_of_jobs,
   round(100.0*count(DISTINCT old_job_id)/(SELECT nullif(count(*),0) FROM covered WHERE left_list),2) AS pct_of_jobs_that_left

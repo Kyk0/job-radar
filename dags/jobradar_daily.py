@@ -16,14 +16,16 @@ from airflow.timetables.trigger import CronTriggerTimetable
 
 ROOT = os.environ["JOBRADAR_HOME"]
 BIN = f"cd {ROOT} && exec .venv/bin"
-KEY = "live:{{ ds }}"
+# The day this run really started (UTC). Not the slot date: after a pause Airflow also starts the last
+# missed slot, and data collected today must not carry yesterday's date.
+KEY = "live:{{ dag_run.start_date.strftime('%Y-%m-%d') }}"
 
 with DAG(
     dag_id="jobradar_daily",
     description="Collect open jobs, check them, find duplicates, write alerts",
     # Trigger timetable: the run dated today starts today, not one day later.
     schedule=CronTriggerTimetable("0 6 * * *", timezone="UTC"),
-    start_date=datetime(2026, 12, 25),
+    start_date=datetime(2026, 12, 26, 1),
     catchup=False,  # a missed day cannot be collected later; old data comes from the archive DAG
     max_active_runs=1,
     default_args={"retries": 3, "retry_delay": timedelta(minutes=5)},

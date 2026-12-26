@@ -46,4 +46,5 @@ with DAG(
     duplicates = step("find_duplicates", "python -m jobradar.pipeline.dedupe")
     reposts = step("find_reposts", "python -m jobradar.pipeline.reposts")
     alerts = step("write_alerts", "python -m jobradar.pipeline.alerts")
-    discover >> fetch >> parse >> mirrors >> finalize >> check >> duplicates >> reposts >> alerts
+    clean = step("delete_old_raw_files", "python -m jobradar.pipeline.cleanup")
+    discover >> fetch >> parse >> mirrors >> finalize >> check >> duplicates >> reposts >> alerts >> clean

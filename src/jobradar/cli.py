@@ -87,7 +87,7 @@ async def cmd_parse(a: argparse.Namespace) -> Any:
     pool = await db.create_pool(20)
     if a.reparse:
         await pool.execute("UPDATE captures SET parse_status='pending' WHERE source_id IN "
-                           "(SELECT id FROM sources WHERE kind=$1)", a.reparse)
+                           "(SELECT id FROM sources WHERE kind=$1 AND status<>'disabled')", a.reparse)
     return await parse.parse_pending(pool, workers=a.workers)
 
 

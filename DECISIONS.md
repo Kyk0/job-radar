@@ -27,3 +27,9 @@ Dates in the database are UTC. Work started on the evening of 2026-12-25 local t
 - Personio answers for one tenant under both `.de` and `.com`. For the first 15 minutes both were collected, so
   jobs were counted twice. Now one address is kept, and `pipeline/mirrors.py` finds such copies on other platforms.
 - `jobgether` (2,462 ads at that moment) is a job aggregator that uses Lever and Workable as its own site. The rule is "no job boards", so it is excluded by name in `excluded_boards.csv`. Staffing agencies with their own board stay.
+- Unpausing the daily DAG made Airflow start yesterday's missed slot at once, with yesterday's date as run key.
+  It ran for about one minute (711 answered requests, all with their true capture time). The answers were moved to
+  today's run, the requests stay in the log under `live:2026-12-26:second-start`. The run key is now the real start date.
+- Workable has no published rate limit. At 1 request/s its first 429 came after about 530 requests, so its floor is
+  2.5 s per request (`migrations/0002_host_floor.sql`).
+- robots.txt is checked for redirect targets as well (added in the evening; 40 redirects to another host came before it).

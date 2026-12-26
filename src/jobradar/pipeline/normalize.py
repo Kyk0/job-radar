@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -11,6 +12,18 @@ from ..parsers.base import ParsedJob
 WORKPLACE = {"remote": "remote", "hybrid": "hybrid", "onsite": "onsite", "on-site": "onsite",
              "on_site": "onsite", "fully_remote": "remote"}
 MAX_DESCRIPTION = 60_000
+
+
+PERIODS = [("hour", "hour"), ("day", "day"), ("bi-?week", "two weeks"), ("week", "week"),
+           ("month", "month"), ("year|annual", "year"), ("one[- ]?time", "once")]
+
+
+def salary_period(value: str | None) -> str | None:
+    """'1 YEAR', 'per-year-salary' and 'year' are the same thing."""
+    for pattern, name in PERIODS:
+        if value and re.search(pattern, value, re.I):
+            return name
+    return _clean(value, 40)
 
 
 def _clean(value: str | None, limit: int) -> str | None:
@@ -58,7 +71,7 @@ def to_row(j: ParsedJob, captured_at: datetime) -> dict[str, Any] | None:
         "salary_min": lo,
         "salary_max": hi,
         "salary_currency": currency if (lo or hi) and len(currency) == 3 else None,
-        "salary_period": _clean(j.salary_period, 40) if (lo or hi) else None,
+        "salary_period": salary_period(j.salary_period) if (lo or hi) else None,
         "skills": T.detect_skills(title + "\n" + text),
         "description": text or None,
         "desc_hash": T.desc_hash(text),

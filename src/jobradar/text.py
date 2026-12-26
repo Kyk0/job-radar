@@ -48,13 +48,20 @@ PHONE = re.compile(
     r"|\(\d{3}\)\s?\d{3}[-.\s]\d{4}|\d{3}[-.]\d{3}[-.]\d{4}"  # north american
     r")(?![\w%])"
 )
+_DIGITS = r"[+(]{0,2}\d(?:[\s().\-/]{0,3}\d)"
 PHONE_LABEL = re.compile(
-    r"\b(?:tel|phone|telephone|telefon|telefonas|tālr|tālrunis|mob|mobile|call us(?: at)?)"
-    r"\b\s*[.:]*\s*(?:nr\.?)?\s*[+(]?\d(?:[\s().\-/]{0,3}\d){5,13}",
+    r"\b(?:(?:tel|tél|telf|phone|telephone|téléphone|telefon|telefono|teléfono|telefone|telefonas|"
+    r"telefonnummer|rufnummer|puh|puhelin|tālr|tālrunis|tlf|mob|mobil|mobile|handy|whatsapp|"
+    r"call us|call me)\b[\s.:]*(?:(?:nr|nummer|number|at|on|op|på|unter|under)\b[\s.:]*)?"
+    + _DIGITS + r"{5,13}"
+    # "ring mig på 25 46 53 02", "unter 040 75304", "au 012/345 678": a verb, or a small word and a
+    # national number that starts with 0. Dates such as 01/02/2027 are left alone.
+    r"|(?:ring|bel|call|contact|kontakt\w*|ruf\w*)\b[^\d\n]{0,14}" + _DIGITS + r"{7,12}"
+    r"|(?:på|unter|op|au|on|at)\s+(?!\d{1,2}[./\-]\d{1,2}[./\-]\d)(?=0)" + _DIGITS + r"{7,12})(?!\w)",
     re.I,
 )
 # Two to three capitalised words after a label that announces a contact person.
-_NAME = r"(?:[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+\s+){1,2}[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+"
+_NAME = r"(?:[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+ ){1,2}[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+"
 CONTACT = re.compile(
     r"((?i:contact(?: person)?|recruiter|hiring manager|talent (?:acquisition )?partner|"
     r"your contact|ansprechpartner(?:in)?|ihr kontakt|kontaktperson|kontaktinis asmuo|"
@@ -67,6 +74,8 @@ INTRO = re.compile(
     r"((?:\b[Hh]i|\b[Hh]ello|\b[Hh]ey)\W{1,6}(?:[Ii]['’]m|[Ii] am|[Mm]y name is)\s+)"
     r"[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+(?:\s+[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+){0,2}"
 )
+# "... daglig leder Linnea Eriksen tlf [phone removed]": a name right before contact data.
+NAME_BEFORE = re.compile(r"\b" + _NAME + r"(?=[^\n\[]{0,15}\[(?:phone|email) removed\])")
 
 
 def scrub_pii(text: str) -> str:
@@ -77,6 +86,7 @@ def scrub_pii(text: str) -> str:
     text = EMAIL.sub("[email removed]", text)
     text = PHONE_LABEL.sub("[phone removed]", text)
     text = PHONE.sub("[phone removed]", text)
+    text = NAME_BEFORE.sub("[name removed]", text)
     text = INTRO.sub(r"\1[name removed]", text)
     return CONTACT.sub(r"\1[name removed]", text)
 

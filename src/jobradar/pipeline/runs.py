@@ -64,7 +64,10 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
                      bool_or(status='skipped' AND error='robots.txt') AS robots,
                      bool_or(status='skipped' AND error='time budget') AS no_time,
                      bool_or(http_status IN (401,403,451)) AS blocked
-              FROM requests WHERE run_id=$1 AND purpose<>'detail' GROUP BY 1),
+              FROM requests WHERE run_id=$1 AND purpose<>'detail'
+                -- A source we switched off (a mirror board) must not come back to life here.
+                AND source_id NOT IN (SELECT id FROM sources WHERE status='disabled')
+              GROUP BY 1),
             -- A detail page that failed hides one job. 404 is an answer: that job is gone.
             det AS (
               SELECT q.source_id, count(*) FILTER (WHERE q.status IN ('pending','leased','skipped')
@@ -92,7 +95,7 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
                                          complete, run_id)
             SELECT source_id, (captured_at AT TIME ZONE 'UTC')::date, 'live', captured_at, jobs,
                    complete AND open_reqs=0 AND bad=0 AND bad_parse=0 AND bad_detail=0
-                   AND NOT (coalesce(prev,0) >= $2 AND jobs < prev * $3), $1
+                   AND NOT (coalesce(prev,0) >= $2 AND jobs < prev * $3::float8), $1
             FROM fin WHERE n > 0 AND bad_parse < n
             ON CONFLICT (source_id, snapshot_date, origin) DO UPDATE SET
               captured_at=EXCLUDED.captured_at, job_count=EXCLUDED.job_count,

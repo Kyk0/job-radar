@@ -17,7 +17,7 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import httpx
@@ -25,6 +25,9 @@ import httpx
 from .. import rawstore
 from ..config import settings
 from .robots import UNREACHABLE_TTL, Robots, RobotsUnreachable
+
+if TYPE_CHECKING:
+    from .browser import Browser
 
 log = logging.getLogger("jobradar.crawler")
 
@@ -91,6 +94,7 @@ class Crawler:
             follow_redirects=True,
         )
         self.robots = Robots(pool, self.client)
+        self.browser: Browser | None = None
         self.stopping = asyncio.Event()
 
     async def recover(self) -> int:
@@ -129,6 +133,8 @@ class Crawler:
                 t.cancel()
             await asyncio.gather(*tasks.values(), return_exceptions=True)
             await self.client.aclose()
+            if self.browser:
+                await self.browser.close()
 
     # ---- one host ----
 
@@ -270,19 +276,22 @@ class Crawler:
         final_url = row["url"]
         extra = row["meta"].get("headers") or {}
         try:
-            async with (
-                asyncio.timeout(TOTAL_TIMEOUT),
-                self.client.stream("GET", row["url"], headers=extra) as r,
-            ):
-                status, headers, final_url = r.status_code, r.headers, str(r.url)
-                chunks = []
-                size = 0
-                async for chunk in r.aiter_bytes():
-                    size += len(chunk)
-                    if size > MAX_BODY:
-                        raise ValueError("body too large")
-                    chunks.append(chunk)
-                body = b"".join(chunks)
+            if row["meta"].get("js"):
+                status, final_url, body = await self._render(row["url"])
+            else:
+                async with (
+                    asyncio.timeout(TOTAL_TIMEOUT),
+                    self.client.stream("GET", row["url"], headers=extra) as r,
+                ):
+                    status, headers, final_url = r.status_code, r.headers, str(r.url)
+                    chunks = []
+                    size = 0
+                    async for chunk in r.aiter_bytes():
+                        size += len(chunk)
+                        if size > MAX_BODY:
+                            raise ValueError("body too large")
+                        chunks.append(chunk)
+                    body = b"".join(chunks)
         except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError) as e:
             error = f"{type(e).__name__}: {e}"[:300]
             broken = isinstance(e, (httpx.TransportError, httpx.DecodingError, TimeoutError)
@@ -310,6 +319,15 @@ class Crawler:
                 row["id"], "pending" if retry else "failed", wait, status, error,
             )
             await self._host_error(c, host, status, wait if asked is not None else None)
+
+    async def _render(self, url: str) -> tuple[int | None, str, bytes]:
+        """Pages of sources with needs_js. The browser starts at the first such page."""
+        if self.browser is None:
+            from .browser import Browser  # Playwright is only loaded when a source needs it
+
+            self.browser = Browser()
+        page = await self.browser.render(url, self.robots.allowed)
+        return page.status, page.url, page.body
 
     async def _finish_ok(
         self, row: asyncpg.Record, started: datetime, elapsed: int, status: int | None,

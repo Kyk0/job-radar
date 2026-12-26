@@ -140,11 +140,16 @@ async def store_result(pool: asyncpg.Pool, cap: asyncpg.Record, res: dict[str, A
             "UPDATE captures SET parse_status=$2, parse_error=$3, parser_version=$4, "
             "jobs_found=$5, parsed_at=now(), meta=$6 WHERE id=$1",
             cap["id"], res["status"], res.get("error"), res.get("version"), res.get("n"), meta)
-        # Pagination: new pages join the same run and the same queue.
+        # Pagination and job pages join the same run and the same queue. A job page is fetched only
+        # while its job has no description, so a daily run stays small on sites with many jobs.
         for url, page_type in (res.get("next") or []) if cap["run_id"] else []:
             await c.execute(
-                "INSERT INTO requests(run_id, source_id, host_key, url, purpose) "
-                "SELECT $1, id, host_key, $3, $4 FROM sources WHERE id=$2 ON CONFLICT DO NOTHING",
+                "INSERT INTO requests(run_id, source_id, host_key, url, purpose, meta) "
+                "SELECT $1, s.id, s.host_key, $3, $4::text, coalesce(s.config->'meta', '{}') || "
+                "  CASE WHEN s.needs_js THEN '{\"js\": true}'::jsonb ELSE '{}' END "
+                "FROM sources s WHERE s.id=$2 AND NOT ($4::text='detail' AND EXISTS ("
+                "  SELECT 1 FROM jobs j WHERE j.source_id=s.id AND j.url=$3 "
+                "  AND j.description IS NOT NULL)) ON CONFLICT DO NOTHING",
                 cap["run_id"], cap["source_id"], url, page_type)
 
 

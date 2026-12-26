@@ -33,7 +33,7 @@ def today_key() -> str:
 async def enqueue_live(pool: asyncpg.Pool, run_id: int, limit: int | None = None,
                        kinds: list[str] | None = None) -> int:
     rows = await pool.fetch(
-        "SELECT id, kind, token, host_key, config FROM sources "
+        "SELECT id, kind, token, host_key, config, needs_js FROM sources "
         "WHERE status IN ('active','candidate') AND ($2::text[] IS NULL OR kind = ANY($2)) "
         "ORDER BY (status='active') DESC, id LIMIT $1", limit, kinds)
     reqs: list[dict[str, Any]] = []
@@ -43,9 +43,10 @@ async def enqueue_live(pool: asyncpg.Pool, run_id: int, limit: int | None = None
             reqs.append({"source_id": s["id"], "host_key": s["host_key"],
                          "url": platform.url(s["token"]), "purpose": "feed"})
         else:
+            meta = s["config"].get("meta", {}) | ({"js": True} if s["needs_js"] else {})
             for url in s["config"].get("start_urls") or [s["token"]]:
                 reqs.append({"source_id": s["id"], "host_key": s["host_key"], "url": url,
-                             "purpose": "listing"})
+                             "purpose": "listing", "meta": meta})
     return await enqueue(pool, run_id, reqs)
 
 

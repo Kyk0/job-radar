@@ -359,6 +359,11 @@ class Group:
     score: float
 
 
+def is_markup(body: bytes) -> bool:
+    """False for adverts that are PDF, Word or image files."""
+    return body.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] == b"<"
+
+
 def job_group(page: Page, nav: set[str]) -> Group | None:
     """The set of sibling links that looks most like a list of jobs."""
     own = site_key(urlsplit(page.final_url).hostname or "")
@@ -534,7 +539,7 @@ async def check_site(client: SiteClient, website: str, js: bool = False) -> Chec
         page = await client.get(url, "detail", js=js)
         if not page.ok and page.status in (403, 429):
             return Check("blocked", f"HTTP {page.status} on a job page", listing_url=out.listing_url)
-        if page.ok and page.body.lstrip()[:5] != b"%PDF-":
+        if page.ok and is_markup(page.body):
             has = bool(postings(page.tree))
             out.pages.append(_saved(page, "detail") | {"jsonld": has})
             good += 1

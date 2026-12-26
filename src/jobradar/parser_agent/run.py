@@ -52,8 +52,8 @@ SYSTEM = ("You are a careful Python developer who writes HTML parsers. You work 
 REPAIR = """
 parser.py already exists and passed its tests, but in the real crawl it raised an error on a list page that it had
 asked for itself. That page is now among the files (./check shows the error). Fix parser.py: read the page if it holds
-jobs, return an empty list if the page is intact but has no jobs, or stop asking for it if it does not belong to the list
-(for example the same list in another language, or a page that only works with JavaScript)."""
+jobs, return an empty list if the page is intact but has no jobs, or stop asking for it if it does not belong to the
+list (for example the same list in another language, or a page that only works with JavaScript)."""
 
 
 def split(pages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

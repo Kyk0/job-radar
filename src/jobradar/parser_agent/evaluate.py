@@ -161,6 +161,7 @@ def evaluate(
         cats.append(category)
         msgs.append(f"[{category}] {message}")
 
+    asked_for = {canonical_url(str(u)) for r in results for u, _ in r.get("next_urls", [])}
     listed: dict[str, dict[str, Any]] = {}  # canonical job URL -> item from a listing
     opened = {canonical_url(p.url) for p in pages if p.type == "detail"}
     n_listed = 0
@@ -174,11 +175,16 @@ def evaluate(
         mine = p.url in scored
         for u, node in page_links(LexborHTMLParser(p.body), p.url):
             finder[u] = finder.get(u) or link_text(node)
+        # A page that broke the parser in the real crawl. It is fine if it holds no jobs, or if the
+        # parser no longer asks for it.
+        repair = p.meta.get("repair")
         if "error" in r:
-            if mine:
+            if mine and not (repair and p.url not in asked_for):
                 fail("exception", f"{name}: {r['error']}")
             continue
         jobs = r["jobs"]
+        if repair and not jobs:
+            continue
         n_listed += len(jobs)
         for j in jobs:
             if isinstance(j.get("url"), str):
@@ -208,7 +214,7 @@ def evaluate(
         if len(wanted & asked) < len(wanted):
             fail("next_urls", f"{name}: next_urls must hold (job.url, 'detail') for every job; "
                  f"{len(wanted - asked)} are missing")
-        others = [p2.url for p2 in pages if p2.type == "page"]
+        others = [p2.url for p2 in pages if p2.type == "page" and not p2.meta.get("repair")]
         if p.type == "listing" and others and not any(t == "page" for _, t in r["next_urls"]):
             fail("pagination", f"{name}: the list has more pages, e.g. {others[0]}; "
                  "return their URLs in next_urls as (url, 'page')")

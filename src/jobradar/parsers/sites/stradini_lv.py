@@ -12,7 +12,8 @@ CONTACT = re.compile(r"__cf_email__|mailto:|email-protection|[\w.+-]+@[\w-]+\.\w
 
 
 def job_id(url: str) -> str:
-    m = re.search(r"/content/([^/?#]+)", url)
+    # jobs without a URL alias are linked as /node/<number>
+    m = re.search(r"/(?:content/|(?=node/\d))(node/\d+|[^/?#]+)", url)
     if not m:
         raise ParseError(f"no job id in {url}")
     return m.group(1)

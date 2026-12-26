@@ -13,14 +13,21 @@ SELECT count(*) AS sites_tried, count(*) FILTER (WHERE ok) AS accepted_sites,
        count(*) FILTER (WHERE NOT ok AND NOT no_jobs) AS failed_sites,
        (SELECT count(*) FROM a) AS attempts, (SELECT count(*) FROM a WHERE status = 'accepted') AS accepted_attempts
 FROM s;
+\echo 3b. Attempts by harness version, and what they cost
+SELECT agent, count(*) AS attempts, count(DISTINCT site) AS sites, count(*) FILTER (WHERE status = 'accepted') AS accepted,
+       count(*) FILTER (WHERE status = 'rejected') AS rejected, count(*) FILTER (WHERE status = 'error') AS errors,
+       round(sum((train_result->'usage'->>'cost_usd')::numeric), 2) AS cost_usd
+FROM parser_attempts WHERE attempt > 0 GROUP BY 1 ORDER BY 1;
 \echo 4. Sites accepted with the generic JSON-LD parser, without an agent
 SELECT count(*) AS generic_sites FROM parser_attempts WHERE attempt = 0 AND status = 'accepted';
-\echo 5. Independent reference used for the accepted parsers
+\echo 5. Independent reference used for the parsers of active sources
 SELECT CASE WHEN attempt = 0 THEN 'generic' ELSE 'agent' END AS parser, reference_result->>'reference' AS reference,
        count(*) AS sites, count(*) FILTER (WHERE (reference_result->>'listed_in_sitemap')::int > 0) AS also_in_sitemap,
        count(*) FILTER (WHERE (train_result->>'page_count_agrees')::boolean) AS also_count_on_page,
        sum((holdout_result->>'details_checked')::int) AS holdout_pages, sum((holdout_result->>'details_ok')::int) AS holdout_ok
-FROM parser_attempts WHERE status = 'accepted' GROUP BY 1, 2 ORDER BY 1, 3 DESC;
+FROM (SELECT DISTINCT ON (a.site) a.* FROM parser_attempts a JOIN sources s ON s.id = a.source_id
+      WHERE a.status = 'accepted' AND s.status = 'active' ORDER BY a.site, (a.attempt = 0) DESC, a.attempt DESC) x
+GROUP BY 1, 2 ORDER BY 1, 3 DESC;
 \echo 6. Active career page sources
 SELECT CASE WHEN parser = 'jsonld' THEN 'generic' ELSE 'agent' END AS parser, status, coalesce(status_reason, '') AS reason,
        count(*) AS sources, count(*) FILTER (WHERE needs_js) AS need_playwright

@@ -70,7 +70,9 @@ def parse(body: bytes, ctx: ParseContext) -> ParseResult:
     if ctx.page_type == "detail":
         return detail(tree, ctx)
     box = tree.css_first("ul.jobs__list:not(.jobs__related)")
-    heading = re.match(r"\d+", text(tree.css_first("#form-filters-job .title-wrapper h2")))
+    # an empty list has no filter form: the count then sits in a bare .surlist block
+    heading = re.match(r"\d+", text(tree.css_first(
+        "#form-filters-job .title-wrapper h2, .surlist .title-wrapper h2")))
     count = int(heading.group()) if heading else None
     if box is None and not (count == 0):
         raise ParseError("no job list")

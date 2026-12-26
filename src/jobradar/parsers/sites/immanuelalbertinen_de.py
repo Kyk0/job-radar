@@ -9,7 +9,6 @@ from jobradar.parsers.base import ParseContext, ParsedJob, ParseError, ParseResu
 VERSION = "1"
 
 JOB_PATH = re.compile(r"/karriere/stellenangebot/[^/?#]+/(\d{4}-\d+)/?(?:[?#]|$)")
-SEARCH_PATH = "/karriere/stellenangebote/jobsuche/"
 CONTACT = re.compile(r"@|Telefon|Tel\.|data-mailto|mailto:|tel:|Ansprech|record-detail__copy", re.I)
 
 
@@ -57,11 +56,13 @@ def parse_list(tree: LexborHTMLParser, ctx: ParseContext) -> ParseResult:
             department=labels[-2] if len(labels) > 1 else None,
             employment_type=employment(card), published_at=published(card))
     if not jobs:
+        # The job search is filled by JavaScript only, so it is never requested;
+        # an already queued visit yields nothing instead of an error
+        if ctx.page_type == "page" and tree.css_first("section#search-app[data-endpoint]"):
+            return ParseResult([], complete=False)
         raise ParseError("no job list")
+    # only the newest jobs are in the HTML, hence complete=False
     next_urls = [(j.url, "detail") for j in jobs.values()]
-    # The start page shows only the newest jobs and links to the job search
-    if ctx.page_type == "listing" and tree.css_first(f"a[href$='{SEARCH_PATH}']"):
-        next_urls.append((urljoin(ctx.url, SEARCH_PATH), "page"))
     return ParseResult(list(jobs.values()), complete=False, next_urls=next_urls)
 
 

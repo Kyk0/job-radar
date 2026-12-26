@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import re
 from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
@@ -36,7 +37,7 @@ async def register(pool: asyncpg.Pool, row: asyncpg.Record, terms: dict[str, Any
     source_id: int | None = await pool.fetchval(
         "INSERT INTO sources(company_id, kind, token, host_key, status, status_reason, parser, needs_js, config, "
         "discovered_via) VALUES ($1,'career_page',$2,$3,$4,$5,$6,$7,$8,'wikidata') ON CONFLICT (kind, token) DO UPDATE "
-        "SET parser=EXCLUDED.parser, config=EXCLUDED.config, needs_js=EXCLUDED.needs_js, status=EXCLUDED.status, "
+        "SET parser=EXCLUDED.parser, config=sources.config || EXCLUDED.config, needs_js=EXCLUDED.needs_js, status=EXCLUDED.status, "
         "status_reason=EXCLUDED.status_reason RETURNING id",
         row["company_id"], row["listing_url"], site_key(urlsplit(row["listing_url"]).hostname or ""), status, reason,
         "jsonld" if generic else f"site:{row['site']}", row["needs_js"], config)
@@ -65,6 +66,29 @@ async def mark_partial(pool: asyncpg.Pool) -> int:
         "UPDATE captures SET meta = meta || '{\"partial\": true, \"complete\": false}' "
         "WHERE source_id = ANY($1) AND origin='live' AND page_type<>'detail'", ids)
     return len(ids)
+
+
+OWN_HOST = re.compile(r"(?:careers?|karjera|karriere?|karriar|jobs?|jobb|darbs|tyopaikat|recrutement|carriere|emploi)\.", re.I)
+
+
+async def add_teamtailor_sites(pool: asyncpg.Pool) -> int:
+    """Teamtailor career sites under the company's own domain have the same documented /jobs.rss feed. They
+    are a platform, so they get their own kind and are never counted as company career pages."""
+    rows = await pool.fetch(
+        "SELECT company_id, career_url FROM career_checks WHERE platform='teamtailor (own domain)' "
+        "AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.kind='teamtailor_site' AND s.company_id=career_checks.company_id)")
+    added = 0
+    for r in rows:
+        p = urlsplit(r["career_url"] or "")
+        if not OWN_HOST.match(p.netloc):
+            continue
+        feed = f"https://{p.netloc}/jobs.rss?per_page=100&offset=0"
+        tag = await pool.execute(
+            "INSERT INTO sources(company_id, kind, token, host_key, parser, config, discovered_via) "
+            "VALUES ($1,'teamtailor_site',$2,'teamtailor.com','teamtailor',$3,'wikidata') ON CONFLICT DO NOTHING",
+            r["company_id"], p.netloc, {"start_urls": [feed]})
+        added += int(tag.split()[-1])
+    return added
 
 
 async def prune(pool: asyncpg.Pool) -> int:
@@ -110,6 +134,7 @@ async def run() -> Counter[str]:
         counts[terms["result"]] += 1
 
     await asyncio.gather(*(one(r) for r in rows))
+    counts["teamtailor sites added"] = await add_teamtailor_sites(pool)
     counts["unused parsers removed"] = await prune(pool)
     counts["marked as partial lists"] = await mark_partial(pool)
     await client.http.aclose()

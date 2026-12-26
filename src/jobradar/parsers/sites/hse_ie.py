@@ -49,6 +49,11 @@ def parse_listing(tree: LexborHTMLParser, ctx: ParseContext) -> ParseResult:
             location_raw=fields.get("County"), department=fields.get("Category"),
             published_at=parse_date(time.attributes.get("datetime")) if time else None))
     if not jobs and total != 0:
+        # a page number past the end (the list shrank) renders this error instead of an empty list;
+        # complete=False, as it looks the same as a temporary failure
+        error = text(tree.css_first(".hse-error-message"))
+        if ctx.page_type == "page" and "problem fetching jobs" in error:
+            return ParseResult([], complete=False)
         raise ParseError("no job list")
     pages = [int(n) for a in tree.css(".hse-pagination-listing a[href]")
              for n in re.findall(r"[?&]page=(\d+)", a.attributes.get("href") or "")]

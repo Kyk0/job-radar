@@ -72,6 +72,9 @@ def parse(body: bytes, ctx: ParseContext) -> ParseResult:
     tree = LexborHTMLParser(body)
     if ctx.page_type == "detail":
         return detail(tree, ctx)
+    # The SEO rel=next URL (/hoursperweek/.../page/2/) answers with a 0-byte body
+    if ctx.page_type == "page" and not body.strip():
+        return ParseResult([], complete=False)
     box = tree.css_first("div.vacancies-list")
     if box is None:
         raise ParseError("no vacancy list")
@@ -92,7 +95,7 @@ def parse(body: bytes, ctx: ParseContext) -> ParseResult:
             employment_type=text(a.css_first(".hours")) or None,
         )
     pages = []
-    for node in tree.css("link[rel='next'], a.page-numbers[href]"):
+    for node in tree.css("a.page-numbers[href]"):
         url = urljoin(ctx.url, node.attributes.get("href") or "")
         if urlsplit(url).netloc == host and url != ctx.url and url not in pages:
             pages.append(url)

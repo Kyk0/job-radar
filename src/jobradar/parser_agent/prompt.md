@@ -24,6 +24,7 @@ For "listing" and "page":
   published_at when the list shows them.
 - next_urls: (job.url, "detail") for every job, and (url, "page") for the other pages of the list, if there are any.
 - no menu links, news, categories or general "about working here" pages.
+- skip jobs whose page is on another domain (a job board, for example); we never go there.
 - external_id must be stable from day to day and must be computable from the job page too: normally the id or slug in
   the job URL. Never use the position in the list.
 - raise ParseError if the container of the list is missing, so that a redesign is not mistaken for "no jobs". If the page

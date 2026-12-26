@@ -22,6 +22,7 @@ import asyncpg
 
 from .. import rawstore
 from ..parsers.base import ParseContext, ParseError
+from ..parsers.jsonld import same_site
 from ..parsers.registry import get_parser
 from .normalize import to_row
 
@@ -42,6 +43,10 @@ def parse_capture(
         result = fn(body, ParseContext(url, page_type, token, captured_at, meta))
         rows: dict[str, dict[str, Any]] = {}
         dropped = 0
+        if parser == "jsonld" or parser.startswith("site:"):
+            # A company page may link its adverts on a job board. We never follow them there.
+            result.next_urls = [n for n in result.next_urls if same_site(n[0], url)]
+            result.jobs = [j for j in result.jobs if same_site(j.url, url)]
         for job in result.jobs:
             row = to_row(job, captured_at)
             if row is None:

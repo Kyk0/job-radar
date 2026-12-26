@@ -44,12 +44,16 @@ async def register(pool: asyncpg.Pool, row: asyncpg.Record, terms: dict[str, Any
 
 
 async def run() -> Counter[str]:
-    pool = await db.create_pool(20)
+    pool = await db.create_pool(8)
     run_id = await get_run(pool, "validate", f"validate:career:{datetime.now(UTC).date()}")
     client = SiteClient(pool, run_id)
     rows = await pool.fetch(
-        "SELECT k.*, a.attempt FROM career_checks k JOIN parser_attempts a ON a.site=k.site AND a.status='accepted' "
-        "WHERE a.source_id IS NULL ORDER BY k.company_id")
+        "SELECT DISTINCT ON (k.company_id) k.*, a.attempt FROM career_checks k JOIN parser_attempts a ON a.site=k.site AND a.status='accepted' "
+        "WHERE a.source_id IS NULL AND k.outcome='candidate' "
+        # Sister companies often share one career page: it is one source.
+        "AND NOT EXISTS (SELECT 1 FROM career_checks o JOIN parser_attempts oa ON oa.site=o.site "
+        "  AND oa.status='accepted' WHERE o.outcome='candidate' AND o.company_id<k.company_id "
+        "  AND split_part(o.listing_url,'?',1)=split_part(k.listing_url,'?',1)) ORDER BY k.company_id, a.attempt")
     counts: Counter[str] = Counter()
 
     async def one(row: asyncpg.Record) -> None:

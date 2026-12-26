@@ -15,9 +15,11 @@ from collections.abc import Iterator
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+import tldextract
 from selectolax.lexbor import LexborHTMLParser
 
-from .base import ParseContext, ParsedJob, ParseError, ParseResult, number, parse_date
+# Absolute, because the parser agent's runner loads this file on its own.
+from jobradar.parsers.base import ParseContext, ParsedJob, ParseError, ParseResult, number, parse_date
 
 VERSION = "1"
 
@@ -28,6 +30,18 @@ GENERIC_TEXT = re.compile(
     r"mehr( erfahren)?|zum (job|stellenangebot)|en savoir plus|voir( l'offre)?|więcej|zobacz( więcej)?|"
     r"leer más|ver( más)?|scopri di più|dettagli|lees (meer|verder)|bekijk( vacature)?|läs mer|les mer|læs mere|"
     r"lue lisää|kandidatuoti|pieteikties|kandideeri|bewerben)\W*", re.I)
+
+
+_tld = tldextract.TLDExtract(suffix_list_urls=())  # the bundled list, no download
+
+
+def site_key(host: str) -> str:
+    """The registered domain: www.acme.lt and jobs.acme.lt are one site and share one rate limit."""
+    return _tld(host).top_domain_under_public_suffix or host.lower()
+
+
+def same_site(a: str, b: str) -> bool:
+    return site_key(urlsplit(a).hostname or "") == site_key(urlsplit(b).hostname or "")
 
 
 def canonical_url(url: str) -> str:

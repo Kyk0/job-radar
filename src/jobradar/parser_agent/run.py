@@ -286,6 +286,30 @@ async def load_sites(pool: asyncpg.Pool, limit: int | None, only: list[str] | No
         "ORDER BY c.country NOT IN ('LT','LV','EE'), c.id LIMIT $1", limit, only, HARNESS))
 
 
+async def recheck_generic(parallel: int) -> Counter[str]:
+    """Judge the generic parser again on all sites with JSON-LD. Where it passes, the site does not
+    need its own parser: the generic one is used and the site is not counted as agent-written."""
+    pool = await db.create_pool(4)
+    rows = await pool.fetch(
+        "SELECT k.*, c.name, c.country, c.website FROM career_checks k JOIN companies c ON c.id=k.company_id "
+        "JOIN parser_attempts a ON a.site=k.site AND a.attempt=0 WHERE a.status<>'accepted' AND k.outcome='candidate'")
+    counts: Counter[str] = Counter()
+    sem = asyncio.Semaphore(parallel)
+
+    async def one(row: asyncpg.Record) -> None:
+        async with sem:
+            site = await asyncio.to_thread(Site, row, await menu(pool, row))
+            ok = await generic(pool, site)
+            shutil.rmtree(site.dir, ignore_errors=True)
+            if ok:
+                (SITES / f"{site.slug}.py").unlink(missing_ok=True)
+            counts["generic passes" if ok else "generic fails"] += 1
+
+    await asyncio.gather(*(one(r) for r in rows))
+    await pool.close()
+    return counts
+
+
 async def menu(pool: asyncpg.Pool, row: asyncpg.Record) -> set[str]:
     """Links of the home page: they are navigation, not jobs."""
     r = await pool.fetchrow(
@@ -297,7 +321,7 @@ async def menu(pool: asyncpg.Pool, row: asyncpg.Record) -> set[str]:
 
 
 async def run(limit: int | None, parallel: int, model: str, only: list[str] | None) -> Counter[str]:
-    pool = await db.create_pool(8)
+    pool = await db.create_pool(4)
     rows = await load_sites(pool, limit, only)
     log.info("%d sites", len(rows))
     counts: Counter[str] = Counter()
@@ -327,7 +351,11 @@ def main() -> None:
     p.add_argument("--parallel", type=int, default=6)
     p.add_argument("--model", default="llm")
     p.add_argument("--only", nargs="*", help="these site names, even if they were tried before")
+    p.add_argument("--recheck-generic", action="store_true", help="judge the generic parser again, without an agent")
     a = p.parse_args()
+    if a.recheck_generic:
+        print(dict(asyncio.run(recheck_generic(a.parallel))))
+        return
     print(dict(asyncio.run(run(a.sites, a.parallel, a.model, a.only))))
 
 

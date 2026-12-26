@@ -48,7 +48,7 @@ MORE_CLASSES = (
 BAD_INDUSTRY = re.compile(r"recruit|employment|staffing|temporary work|human resource|job board|outsourcing", re.I)
 BAD_NAME = re.compile(
     r"\b(jobs?|recruit\w*|recruitment|staffing|adecco|manpower\w*|randstad|personal(?:service)?|"
-    r"cv[- ]?online|cvbankas|headhunt\w*|zeitarbeit|interim|hays|kelly services|gi group)\b", re.I)
+    r"cv[- ]?online|cvbankas|headhunt\w*|zeitarbeit|interim|hays|kelly services|gi group|trenkwalder|synergie|brunel|persol\w*|start people|proman|crit|samsic|leasing pracown\w*)\b", re.I)
 BAD_HOST = re.compile(
     r"(^|\.)(facebook|linkedin|instagram|twitter|x|youtube|wikipedia|web\.archive|archive|google|"
     r"github|blogspot|wordpress|cvonline|cv|cvbankas|cvmarket|indeed|glassdoor|stepstone|monster)"

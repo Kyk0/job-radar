@@ -24,7 +24,6 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import asyncpg
 import httpx
-import tldextract
 from selectolax.lexbor import LexborHTMLParser
 
 from .. import db, rawstore
@@ -38,6 +37,7 @@ from ..parsers.jsonld import (
     page_links,
     pagination,
     postings,
+    site_key,
 )
 from ..parsers.registry import PLATFORMS
 from ..pipeline.runs import get_run
@@ -50,7 +50,6 @@ MAX_BODY = 6_000_000
 MAX_DETAILS = 8
 MIN_JOBS = 3          # fewer jobs cannot be split into train and holdout pages
 MAX_REQUESTS = 24     # per site, everything included
-_tld = tldextract.TLDExtract(suffix_list_urls=())  # bundled list, no download
 
 # Folded (no accents, lower case) words that lead to a career page.
 CAREER = re.compile(
@@ -66,7 +65,10 @@ CAREER = re.compile(
     r"allas\w*|karrier|cariere|locuri de munca|zaposlitev|zaposlenje|prosta delovna mesta|storf)\b")
 # Words for the list itself, one step below the career page.
 LISTING = re.compile(
-    r"\b(open(?:ings| positions| roles| jobs| vacancies)|all (?:jobs|vacancies|positions)|vacanc(?:y|ies)|"
+    r"\b((?:our|all|search|find|latest|current|view) jobs?|find your (?:next |new )?(?:job|role|career)|job ?(?:portal|board|market)|"
+    r"(?:karriere|stellen|job)portal\w*|zu den (?:jobs|stellen\w*)|(?:alle|aktuelle|unsere) (?:jobs|stellen\w*)|"
+    r"voln\w+ (?:pozici\w*|pracovn\w+)|nabidka prace|ledige jobber|apply now|empleos|offres|nos postes|oferty|"
+    r"open vacancies|vacature ?overzicht|alle vacatures|jobs|open(?:ings| positions| roles| jobs| vacancies)|all (?:jobs|vacancies|positions)|vacanc(?:y|ies)|"
     r"(?:search|see|view|find|browse|explore) (?:all )?(?:our |open )?(?:jobs?|roles|positions|vacancies|opportunities)|"
     r"job (?:search|offers|openings|opportunities|listings?)|current (?:jobs|vacancies|opportunities)|"
     r"laisv\w+ (?:darbo )?(?:viet\w+|pozicij\w+)|darbo (?:pasiul\w+|skelbim\w+)|atviros pozicijos|skelbimai|vakanc\w*|"
@@ -96,7 +98,7 @@ TITLE_WORD = re.compile(
 OTHER_PLATFORMS = {name: re.compile(p, re.I) for name, p in {
     "smartrecruiters": r"smartrecruiters\.com", "workday": r"myworkday(?:jobs|site)?\.com",
     "successfactors": r"successfactors\.(?:com|eu)|jobs2web|rmkcdn|sapsf\.",
-    "oracle": r"oraclecloud\.com|taleo\.net", "icims": r"icims\.com", "avature": r"avature\.net",
+    "oracle": r"oraclecloud\.com|taleo\.net", "icims": r"icims\.com", "avature": r"avature\.net|avacdn\.net",
     "phenom": r"phenompeople|phenom\.com", "eightfold": r"eightfold\.ai", "cornerstone": r"csod\.com",
     "breezy": r"breezy\.hr", "bamboohr": r"bamboohr\.com", "jobvite": r"jobvite\.com",
     "softgarden": r"softgarden\.(?:io|de)", "dvinci": r"dvinci-(?:easy|hr)\.com|d\.vinci",
@@ -106,12 +108,15 @@ OTHER_PLATFORMS = {name: re.compile(p, re.I) for name, p in {
     "varbi": r"varbi\.com", "reachmee": r"reachmee\.com", "easycruit": r"easycruit\.com",
     "webcruiter": r"webcruiter\.(?:no|com)", "hrmanager": r"hr-manager\.net|talentech|recman\.",
     "emply": r"emply\.(?:com|net)", "laura": r"laura\.fi|rekrytointi\.com", "talentadore": r"talentadore\.com",
-    "talentsoft": r"talent-?soft\.com|cegid\.cloud", "digitalrecruiters": r"digitalrecruiters\.com",
+    "talentsoft": r"talent-?soft\.com|cegid\.cloud|accueil\.aspx\?LCID=", "digitalrecruiters": r"digitalrecruiters\.com",
     "flatchr": r"flatchr\.io", "inrecruiting": r"inrecruiting\.com|intervieweb\.it|altamirahrm|allibo",
     "zoho": r"zohorecruit\.", "pinpoint": r"pinpointhq\.com", "homerun": r"homerun\.co", "jobylon": r"jobylon\.com",
     "attrax": r"attrax\.co", "tribepad": r"tribepad", "eploy": r"eploy\.", "bullhorn": r"bullhorn",
     "jobtoolz": r"jobtoolz\.com", "cvwarehouse": r"cvwarehouse\.com", "teamio": r"teamio\.com|jobs\.cz|lmc\.eu",
     "radancy": r"tmpwebeng|radancy|talentbrew", "beamery": r"beamery\.com", "comeet": r"comeet\.co",
+    "recruitee (own domain)": r"recruiteecdn\.com", "talentsconnect": r"my-job-shop\.com",
+    "viterbit": r"viterbit\.com", "lumesse": r"lumessetalentlink\.com|recruitmentplatform\.com",
+    "b-ite": r"b-ite\.com", "onecruiter": r"onecruiter\.com", "mainder": r"mainder\.ai",
     "rippling": r"rippling\.com", "ukg": r"ultipro\.com|ukg\.net", "hirehive": r"hirehive\.com",
     "50skills": r"50skills\.com", "alfred": r"alfred\.is", "nexxt": r"hrpuls|hr4you|hansalog|pi-asp\.de",
     "teamdash": r"teamdash\.com", "haileyhr": r"haileyhr", "jobadder": r"jobadder", "factorial": r"factorialhr\.",
@@ -120,11 +125,6 @@ OTHER_PLATFORMS = {name: re.compile(p, re.I) for name, p in {
                  r"visidarbi\.lv|ss\.(?:com|lv)/|infojobs\.|jobindex\.dk|finn\.no|arbeidsplassen|profession\.hu",
 }.items()}
 TEAMTAILOR_OWN_DOMAIN = re.compile(r"teamtailor-cdn\.com|assets-aws\.teamtailor", re.I)
-
-
-def site_key(host: str) -> str:
-    """Rate limit bucket of a company site: the registered domain, so www. and jobs. share one limit."""
-    return _tld(host).top_domain_under_public_suffix or host.lower()
 
 
 @dataclass
@@ -325,6 +325,8 @@ def career_links(page: Page, pattern: re.Pattern[str] = CAREER) -> list[str]:
                     or JOB_PATH.search(parts.netloc)):
                 continue
             score -= 0.5
+        if re.match(r"(?:jobs?|careers?|karriere|kariera|cariere|vacatures|stellen|jobportal|emploi)[.-]", parts.netloc):
+            score += 1  # a separate jobs site beats another page about working here
         score -= parts.path.count("/") * 0.1 + order * 0.001
         scored[url] = max(score, scored.get(url, -9))
     return sorted((u for u, s in scored.items() if s > 0.3), key=lambda u: -scored[u])
@@ -455,7 +457,7 @@ async def follow(client: SiteClient, home: Page, js: bool) -> tuple[Check | None
     visited: set[str] = set()
     last_error: Page | None = None
     thin: Page | None = None
-    while queue and len(visited) < 4:
+    while queue and len(visited) < 5:
         url = queue.pop(0)
         if url in visited:
             continue
@@ -531,7 +533,7 @@ async def check_site(client: SiteClient, website: str, js: bool = False) -> Chec
         page = await client.get(url, "detail", js=js)
         if not page.ok and page.status in (403, 429):
             return Check("blocked", f"HTTP {page.status} on a job page", listing_url=out.listing_url)
-        if page.ok:
+        if page.ok and page.body.lstrip()[:5] != b"%PDF-":
             has = bool(postings(page.tree))
             out.pages.append(_saved(page, "detail") | {"jsonld": has})
             good += 1
@@ -579,6 +581,24 @@ async def store(pool: asyncpg.Pool, company_id: int, website: str, c: Check, js:
         c.needs_js or (js and c.outcome == "candidate"), c.link_re, c.pages, c.sitemap_jobs)
 
 
+async def recheck_platforms() -> Counter[str]:
+    """Apply the current list of platforms to the saved pages of sites that were already accepted as
+    candidates. No requests. An ATS behind the apply button is fine; a page that the ATS serves is not."""
+    pool = await db.create_pool(2)
+    counts: Counter[str] = Counter()
+    for r in await pool.fetch("SELECT company_id, site, pages FROM career_checks WHERE outcome='candidate'"):
+        for p in r["pages"][:1] + [p for p in r["pages"] if p["type"] == "detail"][:1]:
+            found = find_platform(Page(p["url"], p["final_url"], 200, rawstore.load(p["sha"])))
+            if found and found[0] != "job board":
+                await pool.execute("UPDATE career_checks SET outcome='platform', platform=$2, detail='found later' "
+                                   "WHERE company_id=$1", r["company_id"], found[0])
+                log.info("%s is served by %s", r["site"], found[0])
+                counts[found[0]] += 1
+                break
+    await pool.close()
+    return counts
+
+
 async def worth_rendering(pool: asyncpg.Pool, run_id: int, row: asyncpg.Record) -> bool:
     """A career page without a job list, or a home page that is empty without scripts. A home page with
     a normal menu and no career link has no career page, so a browser would only waste requests."""
@@ -593,7 +613,7 @@ async def worth_rendering(pool: asyncpg.Pool, run_id: int, row: asyncpg.Record) 
 
 async def run(countries: Iterable[str] | None, limit: int | None, parallel: int, js: bool,
               redo: list[str] | None) -> Counter[str]:
-    pool = await db.create_pool(20)
+    pool = await db.create_pool(8)
     run_id = await get_run(pool, "validate", f"validate:career:{datetime.now(UTC).date()}")
     if js:  # second pass: pages that show no jobs without JavaScript
         rows = await pool.fetch(
@@ -658,7 +678,11 @@ def main() -> None:
     p.add_argument("--parallel", type=int, default=100)
     p.add_argument("--js", action="store_true", help="render pages that showed no jobs in plain HTTP")
     p.add_argument("--redo", nargs="*", help="check again the companies with these outcomes")
+    p.add_argument("--recheck-platforms", action="store_true", help="look for platforms in saved pages again")
     a = p.parse_args()
+    if a.recheck_platforms:
+        log.info("%s", dict(asyncio.run(recheck_platforms())))
+        return
     parallel = 4 if a.js else a.parallel
     log.info("%s", dict(asyncio.run(run(a.countries, a.limit, parallel, a.js, a.redo))))
 

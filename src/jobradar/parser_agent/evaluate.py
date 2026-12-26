@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser
 
 from ..discovery.career_pages import TITLE_WORD
-from ..parsers.jsonld import GENERIC_TEXT, _text, canonical_url, link_text, page_links, postings
+from ..parsers.jsonld import GENERIC_TEXT, _text, canonical_url, link_text, page_links, postings, same_site
 from ..text import fold, html_to_text, norm_title
 
 MIN_DETAIL_PASS = 0.8       # share of job pages where id, URL, title and text are all right
@@ -130,12 +130,14 @@ def looks_like_job(url: str, body: bytes) -> bool:
     return kind == "jsonld" or any(TITLE_WORD.search(fold(t)) for t in titles)
 
 
-def _item_errors(j: dict[str, Any], host: str) -> str | None:
+def _item_errors(j: dict[str, Any], page_url: str) -> str | None:
     title, url, ident = j.get("title"), j.get("url"), j.get("external_id")
     if not isinstance(ident, str) or not ident.strip() or len(ident) > 300:
         return "external_id must be a non-empty string"
     if not isinstance(url, str) or urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).netloc:
         return f"url is not absolute: {url!r}"
+    if not same_site(url, page_url):
+        return f"url is on another site: {url}"
     if not isinstance(title, str) or not 3 <= len(title.strip()) <= 250:
         return f"bad title: {title!r}"
     if "<" in title or "\n" in title.strip():

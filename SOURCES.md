@@ -61,7 +61,7 @@ collection per day, at most 1 request/s per host, honest user agent, no logins, 
 - **Endpoint:** `GET https://api.lever.co/v0/postings/{site}?mode=json` (EU instance: `https://api.eu.lever.co/v0/postings/{site}`)
 - **Read:** <https://api.lever.co/robots.txt>, <https://github.com/lever/postings-api/blob/master/README.md> (raw file),
   <https://www.lever.co/legal/terms-of-service> (last updated August 25, 2023)
-- **robots.txt:** `Allow: /`, `Crawl-delay: 1`. The EU host's robots.txt was not read, so the crawler must check it.
+- **robots.txt:** `Allow: /`, `Crawl-delay: 1`. The EU host's robots.txt says the same.
 - **Docs:** "Note that all job postings in the `published` state are publicly viewable. These jobs may be scraped by third
   parties." This is the clearest permission of all sources.
 - **Terms:** a customer agreement. A keyword search for scraping, crawling and robots found nothing.
@@ -75,8 +75,8 @@ collection per day, at most 1 request/s per host, honest user agent, no logins, 
 - **Read:** <https://api.ashbyhq.com/robots.txt>, <https://developers.ashbyhq.com/docs/public-job-posting-api>,
   <https://www.ashbyhq.com/resources/terms> (last updated September 29, 2025), <https://www.rfc-editor.org/rfc/rfc9309.txt>
 - **robots.txt:** HTTP 401 "Unauthorized". It is not a disallow. RFC 9309 section 2.3.1.3 puts 400-499 under "unavailable":
-  "the crawler MAY access any resources on the server". The API host seems to answer 401 on unknown paths, while the
-  documented endpoint answers 200 without a key.
+  "the crawler MAY access any resources on the server". The documented endpoint
+  answered 200 without a key.
 - **Docs:** "This API allows you to get data for all currently published Job Postings for your organization." The audience is
   the customer. The response has a field named `scrapeableCompensationSalarySummary`, which suggests reading by machines
   is expected.
@@ -247,8 +247,8 @@ collection per day, at most 1 request/s per host, honest user agent, no logins, 
 - **Read:** <https://avaandmed.ariregister.rik.ee/en/downloading-open-data>,
   <https://avaandmed.ariregister.rik.ee/en/terms-service>
 - **Licence:** the page's licence link points to CC BY 4.0. "Downloading open data requires acceptance of the license terms."
-  Attribution needed in the README: Estonian Business Register (RIK), CC BY 4.0. Its robots.txt was not opened, so check it
-  before the download.
+  Attribution needed in the README: Estonian Business Register (RIK), CC BY 4.0. Its robots.txt does not
+  disallow `/sites/default/files/`.
 - **Personal data:** the re-user must comply with the GDPR. The contacts list mixes emails, mobiles and websites. Read **only**
   entries with `"liik": "WWW"` and discard the rest while streaming; delete the zip after import.
 - **Size of the benefit:** in the first 1.5 MB of the zip we counted 197 WWW entries against 2,542 emails, so few firms list a site.

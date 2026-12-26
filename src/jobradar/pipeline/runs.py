@@ -60,7 +60,8 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
               SELECT source_id, count(*) FILTER (WHERE status IN ('pending','leased')) AS open_reqs,
                      count(*) FILTER (WHERE status IN ('failed','skipped')) AS bad,
                      bool_or(http_status IN (404,410)) AS gone,
-                     bool_or(status='skipped') AS robots,
+                     bool_or(status='skipped' AND error='robots.txt') AS robots,
+                     bool_or(status='skipped' AND error='time budget') AS no_time,
                      bool_or(http_status IN (401,403,451)) AS blocked
               FROM requests WHERE run_id=$1 AND purpose<>'detail' GROUP BY 1),
             -- A detail page that failed hides one job. 404 is an answer: that job is gone.
@@ -121,10 +122,18 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
                 WHEN s.consecutive_failures>=6 THEN 'dead' ELSE s.status END,
               status_reason = CASE WHEN robots THEN 'robots.txt' WHEN blocked THEN 'http block'
                 WHEN gone THEN 'http 404' WHEN bad_parse>0 THEN 'parse error' ELSE 'failed' END
-            FROM fin, runs r WHERE r.id=$1 AND s.id=fin.source_id AND open_reqs=0
+            FROM fin, runs r WHERE r.id=$1 AND s.id=fin.source_id AND open_reqs=0 AND NOT no_time
               AND (coalesce(fin.n,0)=0 OR fin.bad_parse>0)
             """, run_id)
     return {"closed": int(closed.split()[-1])}
+
+
+async def skip_rest(pool: asyncpg.Pool, run_id: int) -> int:
+    """The time budget is over: what was not fetched waits for the next run, and is counted."""
+    tag = await pool.execute(
+        "UPDATE requests SET status='skipped', error='time budget', finished_at=now(), "
+        "lease_until=NULL WHERE run_id=$1 AND status IN ('pending','leased')", run_id)
+    return int(tag.split()[-1])
 
 
 async def finish_run(pool: asyncpg.Pool, run_id: int, extra: dict[str, Any] | None = None) -> dict[str, Any]:

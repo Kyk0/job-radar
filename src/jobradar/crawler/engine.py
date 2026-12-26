@@ -353,7 +353,8 @@ class Crawler:
 
     @staticmethod
     async def _host_error(c: Any, host: str, status: int | None, asked: float | None) -> None:
-        """Slow a host down after 429, pause it after many errors in a row. 404 is not an error."""
+        """Slow a host down after 429, pause it after many errors in a row. 404 is not an error.
+        Several requests may be in flight when the limit hits, so one burst counts once."""
         if status in (404, 410):
             return
         await c.execute(
@@ -361,9 +362,11 @@ class Crawler:
             INSERT INTO host_state AS h (host_key, consecutive_errors) VALUES ($1, 1)
             ON CONFLICT (host_key) DO UPDATE SET
               consecutive_errors = h.consecutive_errors + 1,
-              interval_s = CASE WHEN $2::bool THEN least(h.interval_s * 1.5 + 0.1, 30) ELSE h.interval_s END,
+              interval_s = CASE WHEN $2::bool AND coalesce(h.blocked_until, '-infinity') < now()
+                THEN least(h.interval_s * 1.5 + 0.1, 30) ELSE h.interval_s END,
               blocked_until = CASE
                 WHEN $3::float8 IS NOT NULL THEN now() + make_interval(secs => $3::float8)
+                WHEN $2::bool THEN now() + interval '30 seconds'
                 WHEN h.consecutive_errors + 1 >= $4 THEN now() + interval '5 minutes'
                 ELSE h.blocked_until END
             """,

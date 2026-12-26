@@ -24,3 +24,5 @@ Dates in the database are UTC. Work started on the evening of 2026-12-25 local t
   15 requests went to unrelated websites before it was noticed and stopped. Those rows were deleted, so
   they are not in the request numbers.
 - For the first ~40 seconds of the large run, robots.txt files of subdomains were fetched outside the rate limit. Fixed.
+- Personio answers for one tenant under both `.de` and `.com`. For the first 15 minutes both were collected, so
+  jobs were counted twice. Now one address is kept, and `pipeline/mirrors.py` finds such copies on other platforms.

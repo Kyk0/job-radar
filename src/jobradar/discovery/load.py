@@ -25,6 +25,11 @@ async def load_candidates(pool: asyncpg.Pool, path: Path | None = None,
             if (allowed and kind not in allowed) or (kind, token) in known:
                 continue
             known.add((kind, token))
+            if kind == "personio":
+                # acme.de and acme.com are the same tenant (checked: equal job ids); one is enough.
+                name, _, tld = token.rpartition(".")
+                if (kind, f"{name}.{'com' if tld == 'de' else 'de'}") in known:
+                    continue
             company = await c.fetchval(
                 "INSERT INTO companies(name, name_norm, origin) VALUES ($1,$2,'commoncrawl') "
                 "RETURNING id", token, norm_company(token.replace("-", " ")))

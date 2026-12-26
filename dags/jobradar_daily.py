@@ -36,11 +36,12 @@ with DAG(
         )
 
     discover = step("discover", "jobradar discover")
-    fetch = step("fetch", f"jobradar fetch --run-key {KEY}", hours=12)
+    fetch = step("fetch", f"jobradar fetch --max-hours 11 --run-key {KEY}", hours=12)
     parse = step("parse", "jobradar parse", hours=2)
+    mirrors = step("drop_mirrors", "python -m jobradar.pipeline.mirrors")
     finalize = step("finalize", f"jobradar finalize --run-key {KEY}")
     check = step("check", f"python -m jobradar.pipeline.checks --run-key {KEY}")
     duplicates = step("find_duplicates", "python -m jobradar.pipeline.dedupe")
     reposts = step("find_reposts", "python -m jobradar.pipeline.reposts")
     alerts = step("write_alerts", "python -m jobradar.pipeline.alerts")
-    discover >> fetch >> parse >> finalize >> check >> duplicates >> reposts >> alerts
+    discover >> fetch >> parse >> mirrors >> finalize >> check >> duplicates >> reposts >> alerts

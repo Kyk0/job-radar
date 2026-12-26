@@ -8,10 +8,13 @@ after a crash gives the same tables.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from datetime import datetime
 from typing import Any
 
@@ -23,6 +26,9 @@ from ..parsers.registry import get_parser
 from .normalize import to_row
 
 log = logging.getLogger("jobradar.parse")
+
+PARSE_BATCH = 500
+MAX_STORE_TRIES = 3
 
 
 def parse_capture(
@@ -168,39 +174,66 @@ async def parse_pending(
     totals = {"ok": 0, "empty": 0, "error": 0, "jobs": 0}
     loop = asyncio.get_running_loop()
     sem = asyncio.Semaphore(workers * 2)
-    running: dict[int, asyncio.Task[None]] = {}
+    running: set[asyncio.Task[None]] = set()
+    finished = asyncio.Event()
+    failures: Counter[int] = Counter()
+    broken: list[BaseException] = []
 
     async def one(ex: ProcessPoolExecutor, cap: asyncpg.Record) -> None:
         async with sem:
             res = await loop.run_in_executor(
                 ex, parse_capture, cap["parser"], cap["sha256"], cap["url"], cap["page_type"],
                 cap["token"], cap["captured_at"], cap["meta"])
-            await store_result(pool, cap, res)
+            try:
+                await store_result(pool, cap, res)
+            except asyncpg.PostgresError as e:
+                # A deadlock or a restart passes, so the capture stays pending and is read again.
+                # Data the database refuses every time must not keep this loop busy forever.
+                failures[cap["id"]] += 1
+                if failures[cap["id"]] < MAX_STORE_TRIES:
+                    raise
+                res = {"status": "error", "error": f"store: {type(e).__name__}: {e}"[:500]}
+                await store_result(pool, cap, res)
             totals[res["status"]] += 1
             totals["jobs"] += res.get("n") or 0
+
+    def done(task: asyncio.Task[None]) -> None:
+        running.discard(task)
+        finished.set()
+        if not task.cancelled() and (e := task.exception()):
+            log.error("parse task failed", exc_info=e)
+            if isinstance(e, BrokenProcessPool):
+                broken.append(e)
+
+    async def wait_until(limit: int, seconds: float | None = None) -> None:
+        """Until at most `limit` tasks run, or the time is over. One wake-up costs the same with
+        five running tasks or five hundred, which asyncio.wait() on all of them does not."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                while len(running) > limit:
+                    finished.clear()
+                    await finished.wait()
 
     with ProcessPoolExecutor(workers, max_tasks_per_child=None) as ex:
         last_id = 0
         while True:
+            if broken:  # a worker was killed; the pool cannot recover, a restart of the step can
+                raise broken[0]
             stopping = stop is None or stop.is_set()
             caps = await pool.fetch(
                 "SELECT c.*, s.token, coalesce(c.meta->>'parser', s.parser) AS parser "
                 "FROM captures c JOIN sources s ON s.id=c.source_id "
                 "WHERE c.parse_status='pending' AND ($1::bigint IS NULL OR c.run_id=$1) "
-                "AND c.id > $2 ORDER BY c.id LIMIT 500", run_id, last_id)
+                "AND c.id > $2 ORDER BY c.id LIMIT $3", run_id, last_id, PARSE_BATCH)
             for cap in caps:
-                running[cap["id"]] = asyncio.create_task(one(ex, cap))
+                task = asyncio.create_task(one(ex, cap))
+                running.add(task)
+                task.add_done_callback(done)
                 last_id = cap["id"]
-            if running:
-                done, _ = await asyncio.wait(running.values(), timeout=2,
-                                             return_when="FIRST_COMPLETED")
-                for t in done:
-                    if t.exception():
-                        log.error("parse task failed", exc_info=t.exception())
-                running = {k: t for k, t in running.items() if not t.done()}
-                while len(running) > 1000:
-                    await asyncio.wait(running.values(), return_when="FIRST_COMPLETED")
-                    running = {k: t for k, t in running.items() if not t.done()}
+            if len(caps) == PARSE_BATCH:
+                await wait_until(PARSE_BATCH // 2)
+            elif running:
+                await wait_until(0, 1)
             elif not caps:
                 # Ids can commit out of order, so look at the full range once more before leaving.
                 if stopping and last_id == 0:

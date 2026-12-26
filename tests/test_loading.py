@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from jobradar import rawstore
 from jobradar.crawler.engine import Crawler, enqueue
-from jobradar.pipeline import runs
+from jobradar.pipeline import parse, runs
 from jobradar.pipeline.mirrors import drop_mirrors
 from jobradar.pipeline.parse import parse_pending
 
@@ -210,7 +213,8 @@ async def test_mirror_board_is_dropped_and_stays_dropped(pool: Any) -> None:
     overlap = await add_source(pool, "recruitee", "overlap")
     run_id = 0
     for source, ids in [(big, [1, 2, 3]), (small, [1, 2]), (other, [7, 8]), (overlap, [3, 9])]:
-        run_id = await capture(pool, source, recruitee(ids), DAY1, "live:m", url=f"http://x.test/{source}") or 0
+        run_id = await capture(pool, source, recruitee(ids), DAY1, "live:m",
+                               url=f"http://x.test/{source}") or 0
     assert await drop_mirrors(pool) == {"mirrors": 1, "copies_deleted": 2}
     await runs.finalize_sources(pool, run_id)
     status = {r["id"]: r["status"] for r in await pool.fetch("SELECT id, status FROM sources")}
@@ -225,3 +229,31 @@ async def test_equal_boards_keep_the_older_source(pool: Any) -> None:
         await capture(pool, s, recruitee([1, 2]), DAY1, "live:m", url=f"http://x.test/{s}")
     await drop_mirrors(pool)
     assert await pool.fetchval("SELECT array_agg(DISTINCT source_id) FROM jobs") == [a]
+
+
+async def test_data_the_database_refuses_becomes_an_error(pool: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One bad capture must neither stop the others nor keep the parser running forever."""
+    source = await add_source(pool)
+    real = parse.store_result
+
+    async def refuse(p: Any, cap: Any, res: dict[str, Any]) -> None:
+        if cap["url"] == "http://x.test/bad" and res["status"] == "ok":
+            await p.execute("SELECT 'x'::int")
+        await real(p, cap, res)
+
+    monkeypatch.setattr(parse, "store_result", refuse)
+    async with asyncio.timeout(60):
+        await capture(pool, source, board([1]), DAY1, "live:a", url="http://x.test/bad")
+        await capture(pool, source, board([2]), DAY1, "live:a", url="http://x.test/good")
+    status = {r["url"][-4:]: r["parse_status"] for r in await pool.fetch("SELECT * FROM captures")}
+    assert status == {"/bad": "error", "good": "ok"}
+
+
+async def test_many_captures_in_several_batches(pool: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(parse, "PARSE_BATCH", 10)
+    source = await add_source(pool)
+    for n in range(45):
+        await pool.execute(
+            "INSERT INTO captures(source_id, origin, page_type, url, captured_at, sha256, bytes) "
+            "VALUES ($1,'live','feed',$2,$3,$4,1)", source, f"http://x.test/{n}", DAY1, rawstore.save(board([n])))
+    assert await parse_pending(pool, workers=2) == {"ok": 45, "empty": 0, "error": 0, "jobs": 45}

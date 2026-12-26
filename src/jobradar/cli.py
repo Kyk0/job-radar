@@ -35,7 +35,7 @@ def _stopper(crawler: Crawler) -> Callable[[asyncio.Task[Any]], None]:
 
 async def cmd_fetch(a: argparse.Namespace) -> Any:
     """Crawl and parse at the same time, so pagination links found by parsers are followed."""
-    pool = await db.create_pool(40)
+    pool = await db.create_pool(25)
     stop_all, budget_over = asyncio.Event(), asyncio.Event()
     run_id = await runs.get_run(pool, "live", a.run_key or runs.today_key())
     if not a.resume_only:

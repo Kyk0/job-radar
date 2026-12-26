@@ -1,0 +1,30 @@
+[Unit]
+Description=Job Radar search page and API (127.0.0.1 only)
+Wants=jobradar-postgres.service
+After=jobradar-postgres.service
+[Service]
+Slice=jobradar.slice
+WorkingDirectory=%h/job-radar
+# The app reads .env itself; systemd needs it only for the port.
+EnvironmentFile=%h/job-radar/.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=%h/job-radar/.venv/bin/uvicorn jobradar.api.app:app --host 127.0.0.1 --port ${JR_API_PORT} --no-access-log --no-server-header --no-proxy-headers
+Restart=on-failure
+RestartSec=5
+MemoryMax=1G
+# These work in a user unit (checked in /proc/PID/status): no new privileges and a system call filter.
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# These need a mount namespace. Ubuntu 24.04 blocks it for user units, and then systemd skips them
+# without an error: do NOT count on them here. They take effect on systems that allow it.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+UMask=0077
+[Install]
+WantedBy=default.target

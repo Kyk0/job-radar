@@ -26,3 +26,4 @@ Dates in the database are UTC. Work started on the evening of 2026-12-25 local t
 - For the first ~40 seconds of the large run, robots.txt files of subdomains were fetched outside the rate limit. Fixed.
 - Personio answers for one tenant under both `.de` and `.com`. For the first 15 minutes both were collected, so
   jobs were counted twice. Now one address is kept, and `pipeline/mirrors.py` finds such copies on other platforms.
+- `jobgether` (2,462 ads at that moment) is a job aggregator that uses Lever and Workable as its own site. The rule is "no job boards", so it is excluded by name in `excluded_boards.csv`. Staffing agencies with their own board stay.

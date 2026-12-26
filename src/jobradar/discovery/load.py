@@ -7,7 +7,7 @@ from pathlib import Path
 
 import asyncpg
 
-from ..config import VAR
+from ..config import ROOT, VAR
 from ..parsers.registry import PLATFORMS
 from ..text import norm_company
 
@@ -20,6 +20,16 @@ async def load_candidates(pool: asyncpg.Pool, path: Path | None = None,
         rows = [r for r in csv.DictReader(f) if r["kind"] in PLATFORMS]
     async with pool.acquire() as c, c.transaction():
         known = {(r["kind"], r["token"]) for r in await c.fetch("SELECT kind, token FROM sources")}
+        with (ROOT / "excluded_boards.csv").open() as f:
+            excluded = [(r["kind"], r["token"], r["reason"]) for r in csv.DictReader(f)]
+        # Applied to boards that are loaded already, too. Their jobs are not ours to list.
+        for kind, token, reason in excluded:
+            source = await c.fetchval(
+                "UPDATE sources SET status='disabled', status_reason=$3 WHERE kind=$1 AND token=$2 "
+                "AND status<>'disabled' RETURNING id", kind, token, reason)
+            await c.execute("DELETE FROM jobs WHERE source_id=$1", source)
+            await c.execute("DELETE FROM source_snapshots WHERE source_id=$1", source)
+            known.add((kind, token))
         for r in rows:
             kind, token = r["kind"], r["token"]
             if (allowed and kind not in allowed) or (kind, token) in known:

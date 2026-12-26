@@ -12,6 +12,12 @@
   phone.addEventListener("change", () => { filters.open = !phone.matches; });
 
   // ---- results ----
+  let openId = null; // the job in the side panel
+  function mark() {
+    for (const row of document.querySelectorAll(".job")) {
+      row.classList.toggle("on", row.querySelector("a.open").dataset.id === openId);
+    }
+  }
   let pending = null;
   async function show(url, push) {
     pending?.abort();
@@ -24,6 +30,7 @@
       const page = new DOMParser().parseFromString(await reply.text(), "text/html");
       old.replaceWith(document.adoptNode(page.getElementById("results")));
       document.title = page.title;
+      mark();
       if (push) history.pushState(null, "", url);
       if (wide.matches) document.querySelector("main").scrollTop = 0;
     } catch (error) {
@@ -64,8 +71,8 @@
     if (!reply?.ok) { location.href = link.href; return; }
     pane.innerHTML = await reply.text(); // our own template: every job value is escaped by the server
     pane.scrollTop = 0;
-    for (const row of document.querySelectorAll(".job.on")) row.classList.remove("on");
-    link.closest(".job")?.classList.add("on");
+    openId = link.getAttribute("href").split("/").pop();
+    mark();
     if (focus) pane.querySelector("h1").focus();
   }
   document.addEventListener("click", (event) => {
@@ -77,7 +84,7 @@
   });
   document.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const typing = event.target.matches("input, select, textarea");
+    const typing = event.target.matches("input:not([type=checkbox]), select");
     if (event.key === "/" && !typing) {
       event.preventDefault();
       document.getElementById("q").select();

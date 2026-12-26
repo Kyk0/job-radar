@@ -1,6 +1,6 @@
 <section id="results" aria-labelledby="count">
 <div class="summary">
-<h1 id="count" role="status">{% if result.total_is_capped %}More than {% endif %}{{ "{:,}".format(result.total) }} {{ "job" if result.total == 1 and not result.total_is_capped else "jobs" }}</h1>
+<h1 id="count" role="status">{% if result.total_is_capped %}At least {% endif %}{{ "{:,}".format(result.total) }} {{ "job" if result.total == 1 and not result.total_is_capped else "jobs" }}</h1>
 {% if chips %}
 <ul class="chips" aria-label="Filters in use">
 {% for c in chips %}<li><a href="{{ c.href }}" aria-label="Remove filter {{ c.label }}">{{ c.label }} <span aria-hidden="true">×</span></a></li>{% endfor %}
@@ -15,7 +15,7 @@
 <h2><a class="open" href="/jobs/{{ j.id }}" data-id="{{ j.id }}">{{ j.title }}</a></h2>
 {% if j.published_at %}<time datetime="{{ j.published_at.isoformat() }}" title="Published {{ j.published_at|day }}">{{ j.published_at|ago }}</time>
 {% else %}<time datetime="{{ j.first_seen_at.isoformat() }}" title="The company's page gives no publish date">seen {{ j.first_seen_at|ago }}</time>{% endif %}
-<p class="meta"><span class="company">{{ j.company }}</span>{% if j.location %} · {{ j.location }}{% endif %}{% if j.workplace and (j.location or "")|lower|replace(" ", "")|replace("-", "") is not in [j.workplace] %} · {{ WORKPLACES.get(j.workplace, j.workplace) }}{% endif %}{% if not j.is_open %} · Closed{% endif %}</p>
+<p class="meta"><span class="company">{{ j.company }}</span>{% if j.location %} · {{ j.location }}{% endif %}{% if j.workplace and j.workplace not in (j.location or "")|lower %} · {{ WORKPLACES.get(j.workplace, j.workplace) }}{% endif %}{% if not j.is_open %} · Closed{% endif %}</p>
 {% if j.url %}<a class="source" href="{{ j.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ j.title }} on the company's page, opens in a new tab">Source <span aria-hidden="true">↗</span></a>{% endif %}
 </li>
 {% endfor %}

@@ -273,7 +273,7 @@ def _chips(p: S.SearchParams) -> list[dict[str, str]]:
     """The filters in use, each with a link to the same search without it."""
     pairs = _pairs(p)
     names: dict[str, Callable[[str], str]] = {
-        "q": lambda v: f"“{v}”", "company": lambda v: f"Company: {v}",
+        "q": lambda v: v, "company": lambda v: f"Company: {v}",
         "country": lambda v: country_name(v.upper()),
         "workplace": lambda v: "Workplace not stated" if v == "unknown" else WORKPLACES[v],
         "level": lambda v: "Level not stated" if v == "unknown" else LEVELS[v], "skills": skill_name,

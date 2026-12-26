@@ -256,7 +256,8 @@ async def _by_date(conn: asyncpg.Connection, f: Filters, p: SearchParams) -> tup
 async def _by_relevance(conn: asyncpg.Connection, f: Filters,
                         p: SearchParams) -> tuple[list[Any], str | None]:
     """Ranking needs the full tsvector of a row, too slow for a word with 50,000 hits. So take the newest
-    hits in the title and the newest hits anywhere, and rank only those."""
+    hits in the title and the newest hits anywhere, and rank only those: title hits first, then by
+    text rank, halved for a job that is 60 days old (unknown age counts as a year)."""
     offset = decode_cursor(p.cursor, "relevance")[1] if p.cursor else 0
     where = f.sql("j") + ("" if p.include_duplicates else " AND " + _not_a_copy(f))
     newest = f"ORDER BY {POSTED.format(a='j')} DESC, j.id DESC LIMIT {CANDIDATES}"
@@ -268,7 +269,9 @@ async def _by_relevance(conn: asyncpg.Connection, f: Filters,
           UNION ALL
           (SELECT j.id, {title} FROM jobs j WHERE {where} {newest})),
         best AS (
-          SELECT j.id, h.in_title, ts_rank(j.tsv, {f.tsquery}, 1) AS rank
+          SELECT j.id, h.in_title, ts_rank(j.tsv, {f.tsquery})
+            / (1 + greatest(coalesce(extract(epoch FROM now() - j.published_at) / 86400, 365), 0) / 60)
+            AS rank
           FROM (SELECT DISTINCT id, in_title FROM hits) h JOIN jobs j USING (id))
         SELECT {COLUMNS} FROM best b JOIN jobs j ON j.id=b.id {JOINS}
         ORDER BY b.in_title DESC, b.rank DESC, {POSTED.format(a='j')} DESC, j.id DESC

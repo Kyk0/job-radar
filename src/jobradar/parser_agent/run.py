@@ -193,7 +193,8 @@ async def record(pool: asyncpg.Pool, site: Site, attempt: int, agent: str, start
         "code_path=$7, train_result=$8, holdout_result=$9, reference_result=$10",
         site.slug, attempt, agent, started, status, reason[:1000],
         str(code.relative_to(ROOT)) if code else None,
-        (train.numbers | {"ok": train.ok, "messages": train.messages[:8], "usage": usage}) if train else {"usage": usage},
+        (train.numbers | {"ok": train.ok, "messages": train.messages[:8], "usage": usage})
+        if train else {"usage": usage},
         (hidden.numbers | {"ok": hidden.ok, "messages": hidden.messages[:8]}) if hidden else None, reference)
 
 
@@ -280,7 +281,8 @@ async def load_sites(pool: asyncpg.Pool, limit: int | None, only: list[str] | No
     return list(await pool.fetch(
         "SELECT k.*, c.name, c.country, c.website FROM career_checks k JOIN companies c ON c.id=k.company_id "
         "WHERE k.outcome='candidate' AND ($2::text[] IS NOT NULL OR NOT EXISTS (SELECT 1 FROM parser_attempts a "
-        "  WHERE a.site=k.site AND (a.status='accepted' OR (a.reason LIKE 'agent: no job list%' AND a.started_at>k.checked_at) "
+        "  WHERE a.site=k.site AND (a.status='accepted' OR (a.reason LIKE 'agent: no job list%' "
+        "AND a.started_at>k.checked_at) "
         "    OR a.agent LIKE '%harness ' || $3))) "
         "AND ($2::text[] IS NULL OR k.site = ANY($2)) "
         "ORDER BY c.country NOT IN ('LT','LV','EE'), c.id LIMIT $1", limit, only, HARNESS))

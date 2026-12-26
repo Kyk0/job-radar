@@ -2,8 +2,9 @@
 
 **These numbers come from made-up pages served on 127.0.0.1. They are not real jobs or sites.**
 They show what the crawler and the database can do; a real run is limited by the polite
-interval between requests to one host (1 second by default). Written by `python -m jobradar.loadtest --pages 100000` at 2026-12-26T02:30:50+00:00;
-raw numbers in `loadtest.json`. The test database and raw files are deleted after the test.
+interval between requests to one host (1 second by default).
+Written by `python -m jobradar.loadtest --pages 100000` at 2026-12-26T02:30:50+00:00; raw
+numbers in `loadtest.json`. The test database and raw files are deleted after the test.
 
 Faults on the first answer of a URL: 1.0% 429 with Retry-After 1 s,
 2.0% 500, 0.5% slow (2.0 s), 0.5% broken off in the

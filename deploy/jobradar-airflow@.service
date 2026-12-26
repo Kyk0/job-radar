@@ -1,0 +1,15 @@
+[Unit]
+Description=Job Radar Airflow %i
+After=jobradar-postgres.service
+Wants=jobradar-postgres.service
+[Service]
+Slice=jobradar.slice
+EnvironmentFile=%h/job-radar/var/airflow/env
+Environment=PATH=%h/job-radar/.venv-airflow/bin:/usr/bin:/bin
+WorkingDirectory=%h/job-radar
+# The scheduler's log server would listen on all interfaces; logs are read from disk instead.
+ExecStart=/bin/sh -c 'case %i in scheduler) exec airflow scheduler --skip-serve-logs ;; *) exec airflow %i ;; esac'
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=default.target

@@ -61,7 +61,8 @@ def test_ashby() -> None:
     r = parse("ashby", {"jobs": [base, {**base, "id": "b", "isListed": False}]})
     assert [j.external_id for j in r.jobs] == ["a"]  # unlisted jobs are not public
     j = r.jobs[0]
-    assert (j.location_raw, j.country, j.workplace, j.salary_max) == ("Tallinn, Riga", "Estonia", "remote", 200)
+    assert (j.location_raw, j.country) == ("Tallinn, Riga", "Estonia")
+    assert (j.workplace, j.salary_max) == ("remote", 200)
 
 
 def test_recruitee() -> None:

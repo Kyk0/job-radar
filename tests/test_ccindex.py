@@ -204,6 +204,8 @@ def test_retry_after_formats() -> None:
         ("https://boards.greenhouse.io/embed/job_board/js", None),
         (f"https://jobs.ashbyhq.com/{JOB}/{JOB}", None),
         ("https://app.teamtailor.com/companies/x", None),
+        ("https://acme-demo.na.teamtailor.com/jobs", None),
+        ("https://boards.greenhouse.io/YOUR_COMPANY", None),
         ("https://greenhouse.io.evil.example/acme", None),
         ("https://[broken/acme", None),
     ],

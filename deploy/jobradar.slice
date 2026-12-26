@@ -1,0 +1,8 @@
+[Unit]
+Description=Job Radar resource limits (half of the shared machine at most)
+[Slice]
+CPUQuota=2800%
+MemoryHigh=44G
+MemoryMax=50G
+CPUWeight=50
+IOWeight=50

@@ -1,0 +1,13 @@
+[Unit]
+Description=Job Radar PostgreSQL
+[Service]
+Slice=jobradar.slice
+Type=notify
+ExecStart=/usr/lib/postgresql/16/bin/postgres -D %h/job-radar/var/pg
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=120
+Restart=on-failure
+[Install]
+WantedBy=default.target

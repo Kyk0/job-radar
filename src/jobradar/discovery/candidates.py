@@ -64,7 +64,7 @@ ASSET_RE = re.compile(
 RESERVED_PATHS = frozenset(
     "api embed assets static js css images img fonts jobs job j search users login logout signin "
     "signup sign_in robots sitemap favicon null undefined none v0 v1 v2 v3 _next cdn-cgi "
-    "privacy terms about healthcheck .well-known oauth oembed meeting b leverdemo".split()
+    "privacy terms about healthcheck .well-known oauth oembed meeting b".split()
 )
 RESERVED_SUBDOMAINS = frozenset(
     "www app api apis docs doc developer developers help support status blog careers-page cdn "
@@ -72,6 +72,10 @@ RESERVED_SUBDOMAINS = frozenset(
     "tt demo staging sandbox test integrations marketplace hire community updates changelog "
     "attachments images img media get pages click links link track sso id my admin developer-docs "
     "feedback events resources".split()
+)
+# Documentation placeholders, and trial accounts whose jobs are made up.
+NOT_A_COMPANY = re.compile(
+    r"_|your[-_]?company|your_account_subdomain|leverdemo|.*-demo(?:\.[a-z]{2,3})?|sandbox.*-\w+", re.I
 )
 # Path tokens that differ only in case are the same board on these platforms, so keep one spelling.
 # Lever is left alone: whether its tokens ignore case is not documented.
@@ -189,7 +193,7 @@ def clean_path_token(raw: str) -> str | None:
     token = unquote(raw).strip()
     if token.lower() in RESERVED_PATHS or ASSET_RE.search(token):
         return None
-    if not TOKEN_RE.fullmatch(token) or UUID_RE.fullmatch(token):
+    if not TOKEN_RE.fullmatch(token) or UUID_RE.fullmatch(token) or NOT_A_COMPANY.fullmatch(token):
         return None
     return token
 
@@ -198,7 +202,9 @@ def clean_subdomain(raw: str) -> str | None:
     label = raw.lower()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*(?:\.[a-z]{2,3})?", label):
         return None
-    return None if label.split(".")[0] in RESERVED_SUBDOMAINS else label
+    if label.split(".")[0] in RESERVED_SUBDOMAINS or NOT_A_COMPANY.fullmatch(label):
+        return None
+    return label
 
 
 def _is_filtered(query: str) -> bool:

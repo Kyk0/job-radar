@@ -1,0 +1,344 @@
+"""The crawler: a durable queue in PostgreSQL, one worker per host, retries and resume.
+
+Life of a request:  pending -> leased -> done | failed | skipped
+* A worker leases rows for a few minutes. If the process dies, the lease runs out (or the next
+  start gives it back) and the row is tried again.
+* The body is saved to disk first. Then "request done" and "capture exists" are committed in one
+  transaction, so a crash leaves either both or neither.
+* Time slots per host live in the table host_state, so two processes still share one limit.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import time
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from typing import Any
+
+import asyncpg
+import httpx
+
+from .. import rawstore
+from ..config import settings
+from .robots import Robots
+
+log = logging.getLogger("jobradar.crawler")
+
+MAX_ATTEMPTS = 5
+LEASE = timedelta(minutes=5)
+MAX_BODY = 60_000_000
+RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
+BLOCK_STATUS = {401, 403, 451}
+HOST_ERROR_LIMIT = 15  # so many errors in a row and the host is left alone for a while
+
+
+def backoff(attempt: int) -> float:
+    """2, 8, 32, 128 seconds, with +-50% jitter so that retries do not arrive together."""
+    return min(300.0, 2.0 * 4 ** (attempt - 1)) * random.uniform(0.5, 1.5)
+
+
+def retry_after_seconds(value: str | None) -> float | None:
+    """Retry-After is either a number of seconds or an HTTP date."""
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+class Crawler:
+    def __init__(
+        self,
+        pool: asyncpg.Pool,
+        run_id: int,
+        *,
+        max_connections: int = 200,
+        per_host_inflight: int = 4,
+        default_interval: float = 1.0,
+        check_robots: bool = True,
+        claim_batch: int = 8,
+    ) -> None:
+        self.pool = pool
+        self.run_id = run_id
+        self.per_host_inflight = per_host_inflight
+        self.default_interval = default_interval
+        self.check_robots = check_robots
+        self.claim_batch = claim_batch
+        self.sem = asyncio.Semaphore(max_connections)
+        self.client = httpx.AsyncClient(
+            headers={"User-Agent": settings.user_agent, "Accept-Encoding": "gzip, deflate"},
+            timeout=httpx.Timeout(45, connect=15, pool=120),
+            limits=httpx.Limits(max_connections=max_connections, max_keepalive_connections=100),
+            follow_redirects=True,
+        )
+        self.robots = Robots(pool, self.client)
+        self.stopping = asyncio.Event()
+
+    async def recover(self) -> int:
+        """Give back rows leased by a process that is gone. Only one crawler works on a run."""
+        tag = await self.pool.execute(
+            "UPDATE requests SET status='pending', lease_until=NULL "
+            "WHERE run_id=$1 AND status='leased'",
+            self.run_id,
+        )
+        return int(tag.split()[-1])
+
+    async def run(self) -> None:
+        recovered = await self.recover()
+        if recovered:
+            log.info("resume: %d leased requests returned to the queue", recovered)
+        tasks: dict[str, asyncio.Task[None]] = {}
+        try:
+            while not self.stopping.is_set():
+                rawstore.check_disk()
+                rows = await self.pool.fetch(
+                    "SELECT DISTINCT host_key FROM requests "
+                    "WHERE run_id=$1 AND status IN ('pending','leased')",
+                    self.run_id,
+                )
+                tasks = {h: t for h, t in tasks.items() if not t.done()}
+                for r in rows:
+                    host = r["host_key"]
+                    if host not in tasks and len(tasks) < 1500:
+                        tasks[host] = asyncio.create_task(self._host_worker(host))
+                if not rows:
+                    break
+                await asyncio.wait(tasks.values(), timeout=5, return_when="FIRST_COMPLETED")
+        finally:
+            for t in tasks.values():
+                t.cancel()
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
+            await self.client.aclose()
+
+    # ---- one host ----
+
+    async def _claim(self, host: str) -> list[asyncpg.Record]:
+        return await self.pool.fetch(
+            """
+            UPDATE requests q SET status='leased', attempts=q.attempts+1, lease_until=now()+$3
+            FROM (SELECT id FROM requests
+                  WHERE run_id=$1 AND host_key=$2 AND next_attempt_at<=now()
+                    AND (status='pending' OR (status='leased' AND lease_until < now()))
+                  ORDER BY next_attempt_at, id LIMIT $4 FOR UPDATE SKIP LOCKED) c
+            WHERE q.id=c.id
+            RETURNING q.id, q.source_id, q.url, q.purpose, q.meta, q.attempts
+            """,
+            self.run_id, host, LEASE, self.claim_batch,
+        )
+
+    async def _slot(self, host: str) -> None:
+        """Reserve the next free time slot of this host and wait for it."""
+        wait = await self.pool.fetchval(
+            """
+            INSERT INTO host_state AS h (host_key, interval_s, next_slot)
+            VALUES ($1, $2::float8, clock_timestamp() + make_interval(secs => $2::float8))
+            ON CONFLICT (host_key) DO UPDATE SET next_slot =
+              greatest(h.next_slot, clock_timestamp(), coalesce(h.blocked_until, '-infinity'))
+              + make_interval(secs => h.interval_s)
+            RETURNING extract(epoch FROM
+              next_slot - make_interval(secs => interval_s) - clock_timestamp())::float8
+            """,
+            host, self.default_interval,
+        )
+        if wait and wait > 0:
+            await asyncio.sleep(wait)
+
+    async def _host_worker(self, host: str) -> None:
+        inflight: set[asyncio.Task[None]] = set()
+        try:
+            while not self.stopping.is_set():
+                batch = await self._claim(host)
+                if not batch:
+                    if inflight:
+                        _, inflight = await asyncio.wait(inflight, return_when="FIRST_COMPLETED")
+                        continue
+                    delay = await self.pool.fetchval(
+                        "SELECT extract(epoch FROM min(greatest(next_attempt_at, lease_until))-now())"
+                        "::float8 FROM requests "
+                        "WHERE run_id=$1 AND host_key=$2 AND status IN ('pending','leased')",
+                        self.run_id, host,
+                    )
+                    if delay is None:
+                        return
+                    await asyncio.sleep(min(max(delay, 0.05), 30))
+                    continue
+                for row in batch:
+                    while len(inflight) >= self.per_host_inflight:
+                        _, inflight = await asyncio.wait(inflight, return_when="FIRST_COMPLETED")
+                    if self.check_robots and not await self._robots_ok(row, host):
+                        continue
+                    if self.default_interval > 0:
+                        await self._slot(host)
+                    inflight.add(asyncio.create_task(self._fetch_safe(row, host)))
+            if inflight:
+                await asyncio.wait(inflight)
+        except asyncio.CancelledError:
+            for t in inflight:
+                t.cancel()
+            raise
+        except Exception:
+            # A bug or database hiccup on one host must not stop the others: the main loop
+            # starts a new worker for this host while it still has work.
+            log.exception("worker for %s crashed", host)
+            await asyncio.sleep(5)
+
+    async def _robots_ok(self, row: asyncpg.Record, host: str) -> bool:
+        if await self.robots.allowed(row["url"]):
+            delay = await self.robots.crawl_delay(row["url"])
+            if delay and delay > self.default_interval:
+                await self.pool.execute(
+                    "INSERT INTO host_state(host_key, interval_s) VALUES ($1,$2::float8) "
+                    "ON CONFLICT (host_key) DO UPDATE "
+                    "SET interval_s=greatest(host_state.interval_s, $2::float8)",
+                    host, min(delay, 60.0),
+                )
+            return True
+        await self.pool.execute(
+            "UPDATE requests SET status='skipped', error='robots.txt', attempts=attempts-1, "
+            "finished_at=now(), lease_until=NULL WHERE id=$1",
+            row["id"],
+        )
+        return False
+
+    # ---- one request ----
+
+    async def _fetch_safe(self, row: asyncpg.Record, host: str) -> None:
+        async with self.sem:
+            try:
+                await self._fetch(row, host)
+            except rawstore.DiskFull:
+                self.stopping.set()
+            except Exception:
+                log.exception("request %s failed inside the crawler", row["id"])
+
+    async def _fetch(self, row: asyncpg.Record, host: str) -> None:
+        started = datetime.now(UTC)
+        t0 = time.monotonic()
+        status: int | None = None
+        body = b""
+        error: str | None = None
+        headers: httpx.Headers = httpx.Headers()
+        final_url = row["url"]
+        extra = row["meta"].get("headers") or {}
+        try:
+            async with self.client.stream("GET", row["url"], headers=extra) as r:
+                status, headers, final_url = r.status_code, r.headers, str(r.url)
+                chunks = []
+                size = 0
+                async for chunk in r.aiter_bytes():
+                    size += len(chunk)
+                    if size > MAX_BODY:
+                        raise ValueError("body too large")
+                    chunks.append(chunk)
+                body = b"".join(chunks)
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, UnicodeError) as e:
+            error = f"{type(e).__name__}: {e}"[:300]
+        elapsed = int((time.monotonic() - t0) * 1000)
+        ok = error is None and status in (200, 206)
+        if ok:
+            sha = await asyncio.to_thread(rawstore.save, body)
+            await self._finish_ok(row, started, elapsed, status, body, sha, headers, final_url)
+            return
+        error = error or f"HTTP {status}"
+        retry = (status is None or status in RETRY_STATUS) and "InvalidURL" not in error
+        retry = retry and row["attempts"] < MAX_ATTEMPTS
+        wait = backoff(row["attempts"])
+        asked = retry_after_seconds(headers.get("retry-after"))
+        if asked is not None:
+            wait = max(wait, min(asked, 3600.0))
+        async with self.pool.acquire() as c, c.transaction():
+            await self._log_attempt(c, row, started, elapsed, status, len(body), error)
+            await c.execute(
+                "UPDATE requests SET status=$2::text, next_attempt_at=now()+make_interval(secs=>$3::float8), "
+                "http_status=$4, error=$5, lease_until=NULL, "
+                "finished_at=CASE WHEN $2::text='failed' THEN now() END WHERE id=$1",
+                row["id"], "pending" if retry else "failed", wait, status, error,
+            )
+            await self._host_error(c, host, status, wait if asked is not None else None)
+
+    async def _finish_ok(
+        self, row: asyncpg.Record, started: datetime, elapsed: int, status: int | None,
+        body: bytes, sha: str, headers: httpx.Headers, final_url: str,
+    ) -> None:
+        async with self.pool.acquire() as c, c.transaction():
+            await self._log_attempt(c, row, started, elapsed, status, len(body), None)
+            await c.execute(
+                "UPDATE requests SET status='done', http_status=$2, error=NULL, lease_until=NULL, "
+                "finished_at=now() WHERE id=$1",
+                row["id"], status,
+            )
+            if row["source_id"] is not None:
+                meta: dict[str, Any] = dict(row["meta"])
+                if final_url != row["url"]:
+                    meta["final_url"] = final_url
+                await c.execute(
+                    "INSERT INTO captures(source_id, run_id, request_id, origin, page_type, url, "
+                    "captured_at, sha256, bytes, content_type, meta) "
+                    "VALUES ($1,$2,$3,'live',$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING",
+                    row["source_id"], self.run_id, row["id"], row["purpose"], row["url"], started,
+                    sha, len(body), headers.get("content-type"), meta,
+                )
+            await c.execute(
+                "UPDATE host_state SET consecutive_errors=0 "
+                "WHERE host_key=(SELECT host_key FROM requests WHERE id=$1) "
+                "AND consecutive_errors>0",
+                row["id"],
+            )
+
+    @staticmethod
+    async def _log_attempt(
+        c: Any, row: asyncpg.Record, started: datetime, elapsed: int,
+        status: int | None, size: int, error: str | None,
+    ) -> None:
+        await c.execute(
+            "INSERT INTO request_attempts(request_id, attempt, started_at, elapsed_ms, "
+            "http_status, bytes, error) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING",
+            row["id"], row["attempts"], started, elapsed, status, size, error,
+        )
+
+    @staticmethod
+    async def _host_error(c: Any, host: str, status: int | None, asked: float | None) -> None:
+        """Slow a host down after 429, pause it after many errors in a row. 404 is not an error."""
+        if status in (404, 410):
+            return
+        await c.execute(
+            """
+            INSERT INTO host_state AS h (host_key, consecutive_errors) VALUES ($1, 1)
+            ON CONFLICT (host_key) DO UPDATE SET
+              consecutive_errors = h.consecutive_errors + 1,
+              interval_s = CASE WHEN $2::bool THEN least(h.interval_s * 1.5 + 0.1, 30) ELSE h.interval_s END,
+              blocked_until = CASE
+                WHEN $3::float8 IS NOT NULL THEN now() + make_interval(secs => $3::float8)
+                WHEN h.consecutive_errors + 1 >= $4 THEN now() + interval '5 minutes'
+                ELSE h.blocked_until END
+            """,
+            host, status == 429, asked, HOST_ERROR_LIMIT,
+        )
+
+
+async def enqueue(pool: asyncpg.Pool, run_id: int, rows: Sequence[dict[str, Any]]) -> int:
+    """Add requests to a run. The same URL is added once per run, so this can be repeated."""
+    before = await pool.fetchval("SELECT count(*) FROM requests WHERE run_id=$1", run_id)
+    await pool.executemany(
+        "INSERT INTO requests(run_id, source_id, host_key, url, purpose, meta) "
+        "VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
+        [
+            (run_id, r["source_id"], r["host_key"], r["url"], r.get("purpose", "listing"),
+             r.get("meta", {}))
+            for r in rows
+        ],
+    )
+    after = await pool.fetchval("SELECT count(*) FROM requests WHERE run_id=$1", run_id)
+    return int(after - before)

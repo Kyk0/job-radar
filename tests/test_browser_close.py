@@ -13,7 +13,6 @@ from jobradar.pipeline import parse, runs
 
 from .test_career_flow import URL, answer, make_source
 
-
 WAITING = "SELECT count(*) FROM captures WHERE parse_status='pending'"
 
 
@@ -28,7 +27,7 @@ async def test_browser_closes_while_parse_workers_live(pool: Any) -> None:
     await b._start()
     parser = asyncio.create_task(parse.parse_pending(pool, run_id, workers=1, stop=stop))
     try:
-        while await pool.fetchval("SELECT count(*) FROM captures WHERE parse_status='pending'"):
+        while await pool.fetchval(WAITING):  # noqa: ASYNC110
             await asyncio.sleep(0.1)
         await asyncio.wait_for(b.close(), 20)
     finally:

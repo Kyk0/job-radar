@@ -382,6 +382,11 @@ async def clean_texts(pool: asyncpg.Pool, workers: int) -> Counter[str]:
     await pool.execute(  # a snapshot of the last capture shows the text that the job has now
         "UPDATE job_snapshots p SET desc_hash=j.desc_hash FROM jobs j WHERE p.job_id=j.id "
         "AND p.captured_at=j.last_seen_at AND p.desc_hash IS NOT NULL AND p.desc_hash IS DISTINCT FROM j.desc_hash")
+    for r in await pool.fetch(
+            "SELECT id, url FROM requests WHERE url ~* '(@|%40)[a-z0-9-]+\\.[a-z]{2,}' AND status<>'pending'"):
+        if (url := pii_body.clean_url(r["url"])) != r["url"]:  # the id keeps the address of the log line unique
+            await pool.execute("UPDATE requests SET url=$2 WHERE id=$1", r["id"], f"{url}#{r['id']}")
+            out["request_urls"] += 1
     robots = 0
     async with pool.acquire() as c, c.transaction():
         for r in await c.fetch("SELECT host, body FROM robots WHERE body<>''"):

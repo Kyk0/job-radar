@@ -63,21 +63,30 @@ def vocabulary() -> tuple[frozenset[str], frozenset[str], frozenset[str], frozen
 
 # ---- emails and links --------------------------------------------------------------------------------
 
-_AT = r"(?:@|\uff20|\s?[(\[{<]\s?(?:at|@|ät|a|arroba|æt|snabel-?a|kukac|zavináč)\s?[)\]}>]\s?)"
+# Some pages put invisible characters around the @, links write it as %40.
+_AT = r"(?:[\u200b-\u200d\u2060-\u2064\ufeff\u00ad]*[@\uff20][\u200b-\u200d\u2060-\u2064\ufeff\u00ad]*|\s?[(\[{<]\s?(?:at|@|ät|a|arroba|æt|snabel-?a|kukac|zavináč)\s?[)\]}>]\s?)"
 _DOT = r"(?:\.|\s?[(\[{]\s?(?:dot|punkt|punt|point|punto|\.)\s?[)\]}]\s?)"
 EMAIL = re.compile(
     rf"[\w.+'’&%-]{{0,64}}[\w+]{_AT}[\w\u2010\u2011-]+(?:{_DOT}[\w\u2010\u2011-]+)*{_DOT}[^\W\d_]{{2,}}(?![\w@])"
     # "jane.doe at example dot com"
     r"|[\w.+-]{1,64} (?:at|AT) [\w-]+(?: (?:dot|DOT) [\w-]+)* (?:dot|DOT) [a-zA-Z]{2,}\b"
+    # inside a link; https%3A%2F%2Fmedium.com%2F%40jane.doe is an account
+    r"|(?<![\w.+-])(?!2F%40)[\w.+-]{1,64}%40[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?![\w@])"
     # an address with a space around the @; "from @example.com" names a domain, not a person
     r"|(?P<loose>[\w.+-]{1,64})\s?@\s?(?P<dom>[\w-]+(?:\s?\.\s?[\w-]+)*\.\s?[a-zA-Z]{2,})\b",
     re.I,
 )
+# "jane.doe@company": the ending was forgotten. Without a dot in the name it could also be Lambda@Edge or
+# Life@Company, so then a word such as "mail" has to stand before it.
+NO_ENDING = re.compile(
+    r"(?<![\w.@/$%=+-])(?!com\.)[a-z][\w-]*(?:\.[a-z][\w-]*){1,2}@(?!window\b|document\b|[0-9a-f]{6,8}\b)[a-z][\w-]{2,}(?:[.,][a-z]{1,3}\b)?(?![\w@/-])"
+    r"|(?:\b(?:e-?mail(?:adres\w*|-adresse)?|e-?post|mail|via)\b(?: (?:to|naar|an|till|til|at))?:?\s{0,2}|\[name removed\]\s?\(|chef\w*, )"
+    r"(?P<short>[a-z][\w-]+@[a-z][\w-]{2,})(?![\w@/.-])", re.I)
 # Links that lead to one person.
 PERSON_LINK = re.compile(
     r"(?:https?://)?(?:[\w-]+\.)?(?:linkedin\.com/(?:mwlite/)?(?:in|pub)/|xing\.com/(?:profile|people)/|calendly\.com/|"
     r"wa\.me/|api\.whatsapp\.com/send|t\.me/|cal\.com/|meetings(?:-\w+)?\.hubspot\.com/|"
-    r"facebook\.com/profile\.php|join\.skype\.com/invite/|bookings\.cloud\.microsoft/book/)[^\s<>\"'()\[\]\\]*",
+    r"facebook\.com/profile\.php|join\.skype\.com/invite/|bookings\.cloud\.microsoft/book/|outlook\.office(?:365)?\.com/(?:book|owa/calendar)/)[^\s<>\"'()\[\]\\]*",
     re.I,
 )
 HANDLE = re.compile(
@@ -85,7 +94,7 @@ HANDLE = re.compile(
 
 
 def _emails(text: str) -> Iterable[Span]:
-    if "@" in text or "\uff20" in text or re.search(r"[(\[{<]\s?(?:at|ät|a|arroba|æt|snabel|kukac|zavin)|\b[dD](?:ot|OT)\b",
+    if "@" in text or "\uff20" in text or "%40" in text or re.search(r"[(\[{<]\s?(?:at|ät|a|arroba|æt|snabel|kukac|zavin)|\b[dD](?:ot|OT)\b",
                                                      text, re.I):
         for m in EMAIL.finditer(text):
             if m["loose"] is not None and "@" + m["dom"] in m[0]:
@@ -93,6 +102,8 @@ def _emails(text: str) -> Iterable[Span]:
                 if m[0][len(m["loose"])] != "@" and (word in vocabulary()[2] or word in _SMALL):
                     continue
             yield Span(m.start(), m.end(), EMAIL_MARK)
+        for m in NO_ENDING.finditer(text) if "@" in text else ():
+            yield Span(*m.span("short" if m["short"] else 0), EMAIL_MARK)
         for m in HANDLE.finditer(text):
             yield Span(m.start(1), m.end(1), LINK_MARK)
     if "/" in text:
@@ -312,7 +323,7 @@ _GAP = r"[^\S\n]{1,2}"
 CANDIDATE = re.compile(rf"(?<![\w@/])(?:{_TOKEN})(?:{_GAP}(?:(?:{_PARTICLE}{_GAP})?{_TOKEN}|{_UP}\.(?={_GAP}{_UP}))){{0,4}}")
 _TOK = re.compile(rf"{_PARTICLE}(?={_GAP}{_UP})|{_TOKEN}|{_UP}\.")
 _AFTER_COMPANY = re.compile(
-    r"\s?(?:\+|(?:AG|GmbH|Ltd|Inc|LLC|LLP|SE|SA|NV|BV|B\.V|AB|AS|A/S|ApS|Oy|SpA|S\.p\.A|KG|OHG|PLC|plc|Corp\w*|"
+    r"\s?(?:\+|(?:AG|GmbH|Ltd|Inc|LLC|LLP|SE|SA|NV|BV|B\.V|AB|AS|A/S|ApS|Oy|SpA|S\.p\.A|KG|OHG|PLC|plc|Corp(?:oration)?|"
     r"Co|Company|Group|Gruppe|Holding\w*|Foundation|Stiftung|University|Universit\w+|Hospital|Clinic|Klinik\w*|School|College|"
     r"Street|St|Avenue|Ave|Road|Rd|Drive|Lane|Boulevard|Blvd|Platz|Plaza|Park|Airport|Center|Centre|Institut\w*|Museum|"
     r"Bank|Hotel\w*|Restaurant\w*|Stadium|Building|Tower|House|Haus|Award|Prize|Method\w*|Act)\b)|[-\s]?(?i:str\.|stra(?:ß|ss)e|weg|"
@@ -397,6 +408,7 @@ _ROLE_IN_BRACKETS = re.compile(
 _FORMAL = re.compile(r"(?:Frau|Herrn?|Mrs?\.?|Ms\.?|Mme|Madame|Monsieur|Dhr\.|dhr\.|Mevr\.|mevr\.|mevrouw|Sig\.(?:ra)?|Pani|Pan|Paní)\s+(?:(?:Dr|Prof|Mag|Ing|med|jur)\.\s*|Dipl\.-\w+\.?\s*){0,3}$")
 
 
+_WRITE_TO = re.compile(r"\b(?:[Ss]tuur|[Bb]el|[Mm]ail|[Aa]pp)\s$")  # "Stuur Jan gerust een berichtje"
 # Words right before a first name that make it a contact or a manager: "send it to", "Best,", "our VP of Marketing,".
 _TELLS = re.compile(
     r"(?:\b(?i:stuur|mail|bel|app|send|schick\w*|sende\w*|richte\w*|envoie\w*|envoy\w*|adresse[rz]\w*|skicka\w*|envía\w*|enviar?|invia\w*)\b[^.!?\n]{0,40}\s"
@@ -619,7 +631,7 @@ class _Finder:
             for i, (start, end, word) in enumerate(toks):
                 if not word[0].isupper() or not _is_first(word)[1] or word.isupper():
                     continue
-                told = _ROLE_IN_BRACKETS.match(self.text, end) or _PERSON_AFTER.match(self.text, end) or (
+                told = _WRITE_TO.search(self.text, max(0, start - 8), start) or _ROLE_IN_BRACKETS.match(self.text, end) or _PERSON_AFTER.match(self.text, end) or (
                     not _GOES_ON.match(self.text, end) and _TELLS.search(self.text, max(0, start - 80), start)) or (
                     _OUR.match(self.text, end) and _REPORTS_TO.search(self.text, max(0, start - 60), start))
                 if told and i == len(toks) - 1 and not self.company(start, end):

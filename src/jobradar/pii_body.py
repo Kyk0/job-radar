@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 7  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 8  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):
@@ -66,11 +66,11 @@ _PIECE = re.compile(
     r"|&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});?",
     re.S | re.I)
 _ATTR = re.compile(r"(?P<name>[^\s\"'<>/=]+)(?P<eq>\s*=\s*)(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<un>[^\s\"'>]+))")
-_CONTACT_HREF = re.compile(r"\s*(?:https?://)?(?:mailto|tel\.?|fax|sms|callto|whatsapp|skype|viber|tg|facetime)(?::|%3a)|\s*\+\d[\d\s()/.-]{6,}$|\s*javascript:.{0,40}mail"
+_CONTACT_HREF = re.compile(r"\s*(?:https?://)?(?:#?mail(?:to)?|tel\.?|fax|sms|callto|whatsapp|skype|viber|tg|facetime)(?::|%3a)|\s*\+\d[\d\s()/.-]{6,}$|\s*javascript:.{0,40}mail"
                            r"|.*/cdn-cgi/l/email-protection", re.I)
 _URL_ATTR = frozenset("href src srcset action data-src data-srcset data-href poster cite formaction data-url".split())
 _TEXT_ATTR = frozenset("alt title aria-label placeholder content value summary data-title data-name data-author".split())
-_TAG_HINT = re.compile(r"@|mailto|tel:|sms:|callto|whatsapp|skype|wa\.me|cfemail|email-protection|linkedin\.com|xing\.com|calendly|"
+_TAG_HINT = re.compile(r"@|%40|mail(?:to)?:|tel:|sms:|callto|whatsapp|skype|wa\.me|cfemail|email-protection|linkedin\.com|xing\.com|calendly|"
                        r"\bt\.me/|&#|%40|\{|\[|alt=|title=|label=|content=|\d{3}", re.I)
 _PORTRAIT = re.compile(r"(?:(?:portrait|porträt|foto|photo|bild|picture|headshot|profile|image|avatar)\W+(?:of|von|van|de|af|av)?\s*)?", re.I)
 
@@ -194,7 +194,7 @@ def _name_slug(names: frozenset[str]) -> re.Pattern[str] | None:
 
 # Not logo@2x.png and not the package lodash@4.17.min.js
 # Bounded: a font inside a style sheet is one word of a million letters.
-_URL_MAIL = re.compile(r"[\w.+-]{1,64}+(?:@|%40)(?!\d[\w-]*\.)[\w-]+(?:\.[\w-]+)*\.(?!(?:png|jpe?g|gif|svg|webp|avif|css|m?js|html?|ico|pdf)\b)"
+_URL_MAIL = re.compile(r"[\w.+-]{1,64}+(?:@|%40)(?!\d[\w-]*\.)[\w\u2010\u2011-]+(?:\.[\w-]+)*\.(?!(?:png|jpe?g|gif|svg|webp|avif|css|m?js|html?|ico|pdf)\b)"
                        r"[a-z]{2,}(?![\w@-])", re.I)
 
 
@@ -210,6 +210,11 @@ def _clean_url(url: str, slug: re.Pattern[str] | None) -> str:
     if "+" in url:
         url = re.sub(r"(?<=[:/ ])\+\d{8,15}(?!\d)", "removed", url)
     return slug.sub("removed", url) if slug else url
+
+
+def clean_url(url: str) -> str:
+    """A web address that is kept in a log, without the addresses of people."""
+    return _URL_MAIL.sub("removed", url)
 
 
 def _is_person(value: str) -> bool:
@@ -319,7 +324,7 @@ _JS_CONTACT = re.compile(
     r"(\\*[\"'])((?:[\w-]*(?:e-?mail(?:address)?|phone(?:number)?|telephone|mobile)|tel|fax|recruiter(?:name)?|contactname|"
     r"contactperson|hiringmanager|firstname|lastname)\1\s*:\s*)(?:(\\*[\"'])(?!\3)(.{1,200}?)\3|\+?\d{6,15}\b)", re.I | re.S)
 # In code a backslash belongs to the next character: "\\njane@..." starts at the j, and a link ends before \\".
-_JS_MAIL = re.compile(r"(?:(?<![\w.+\\-])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))[\w.+-]+(?:@|\\u0040|%40|\\x40)[\w-]+(?:\.[\w-]+)*\.[a-zA-Z]{2,}(?![\w/-])")
+_JS_MAIL = re.compile(r"(?:(?<![\w.+\\-])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))[\w.+-]+(?:@|\\u0040|%40|\\x40)[\w\u2010\u2011-]+(?:\.[\w-]+)*\.[a-zA-Z]{2,}(?![\w/-])")
 
 
 _JS_LINK = re.compile(
@@ -510,6 +515,9 @@ def _encode(new: str, old: str) -> str:
 _NOT_PERSON_KEY = re.compile(r"\0|.*(?:title|company|organi[sz]ation|location|city|region|street|address|department|team|category|office|url)")
 
 
+_BEFORE_BAR = re.compile(r"\s+[|\u2013]\s+")
+
+
 def _person_beside_contact(strings: list[tuple[str, str, bool, int]], later: list[Callable[[], str] | None],
                            docs: dict[int, Doc]) -> None:
     """A value that is only a full name, next to a value that is only an email or a phone number."""
@@ -519,8 +527,9 @@ def _person_beside_contact(strings: list[tuple[str, str, bool, int]], later: lis
                    s.end - s.start >= 0.7 * len(t.strip()) for s in pii.strict_spans(t))}
     for n in contact:
         for i, t, k, g in values[max(0, n - 3):n + 3]:
-            if len(t) < 50 and not _NOT_PERSON_KEY.match(k) and _is_person(t.strip()):
-                docs[g].names.add(" ".join(t.split()))
+            name = _BEFORE_BAR.split(t.strip())[0]  # "Jane Doe | HR Business Partner"
+            if len(t) < 80 and len(name) < 50 and not _NOT_PERSON_KEY.match(k) and _is_person(name):
+                docs[g].names.add(" ".join(name.split()))
                 later[i] = lambda: ""
 
 

@@ -34,7 +34,8 @@ def only_rules(body: str) -> str:
     """The lines a crawler reads. Comments go, because they often hold a name and an address."""
     lines = (line.split("#", 1)[0].strip() for line in body.splitlines())
     return "\n".join(line for line in lines
-                     if re.match(r"[A-Za-z][A-Za-z -]{2,24}:", line) and not _ADDRESS.search(line))
+                     if re.match(r"[A-Za-z][A-Za-z -]{2,24}:", line) and not _ADDRESS.search(line)
+                     and not re.search(r"<\w|tel:", line))  # some hosts answer with a web page
 
 
 class Robots:

@@ -273,6 +273,38 @@ def test_full_name_beside_a_phone_number_in_json() -> None:
     assert pii_body.clean_json(keep) == keep
 
 
+@pytest.mark.parametrize("text", [
+    "E-post: jane.muster@firma", "of mail naar j.muster@firma,com", "Email sbrown@firma with your CV", "[name removed] (lee@firma)",
+    "https://x.example/?data=05%7C01%7Cjane.muster%40firma.example%7Cfe8", "parts\u2064@\u2064firma.example"])
+def test_addresses_in_odd_spellings(text: str) -> None:
+    done = pii.scrub(text)
+    assert "[email removed]" in done and "firma" not in done
+
+
+@pytest.mark.parametrize("text", ["Lambda@Edge", "Life@Westernacher", "un electromecánic@ para", "Follow @Lifeatupstream", "AE @Automat:",
+                                  "emails to sales@ and info@", "keydown.esc@window", "com.eni.core.Link@d3665ea", "Comscore @ plan, CEO @ Nu"])
+def test_an_at_sign_that_is_no_address(text: str) -> None:
+    assert pii.scrub(text) == text
+
+
+def test_odd_addresses_in_pages() -> None:
+    page = ('<a href="#MAIL:&#97;&#107;&#114;(at)firma.example">x</a><input value=\'employee_email=jane.muster%40firma.example\'>'
+            '<script>self.push([1,"{\\"children\\":\\"jane.muster@hy\u2011motor.example\\"}"])</script>')
+    done = pii_body.clean_html(page)
+    assert "firma" not in done and "muster" not in done and "&#107;" not in done
+
+
+def test_name_with_a_role_beside_a_number() -> None:
+    done = pii_body.clean_json('["Jennifer Mustermann | HR Business Partner", 5, "[phone removed]"]') or ""
+    assert "Mustermann" not in done
+
+
+@pytest.mark.parametrize("text", ["Contact: hr@x.example. Vragen? Bel Jennifer Mustermann Corporate Recruiter via 06 12345678",
+                                  "Stuur Jennifer gerust een berichtje: hr@x.example"])
+def test_name_before_a_role_without_comma(text: str) -> None:
+    assert "Jennifer" not in pii.scrub(text)
+
+
 @pytest.mark.parametrize("text", ["Contact: jobs@x.example\nEngel & Völkers", "Call us: 030 1234567, Morgan & Morgan is proud",
                                   "Contact Alice & Bob at jobs@x.example", "Mail hr@x.example. Benefits at SoFi & Galileo page"])
 def test_firms_with_an_ampersand_stay(text: str) -> None:

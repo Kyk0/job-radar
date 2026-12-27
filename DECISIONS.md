@@ -33,3 +33,14 @@ Dates in the database are UTC. Work started on the evening of 2026-12-25 local t
 - Workable has no published rate limit. At 1 request/s its first 429 came after about 530 requests, so its floor is
   2.5 s per request (`migrations/0002_host_floor.sql`).
 - robots.txt is checked for redirect targets as well (added in the evening; 40 redirects to another host came before it).
+- Personal data: names are searched only near contact data or contact words. Removing every name would also remove
+  company, product and city names. Bodies are cleaned before they are saved; the hash is that of the cleaned body.
+- The daily crawl has a budget of 4 hours. Known boards come first, boards never read come after them. What does not fit
+  is marked "time budget" and tried the next day. Only Workable needs more than that.
+- Closing a run counted snapshots with one subquery per board. That was fine for 50 boards and did not finish in
+  minutes for 17,000. It is one grouped join now, about 3 seconds. Found only when the full amount of data was there.
+- The parser agent's pst_lt parser followed links to a job board (cvbankas.lt): 6 pages were fetched. The parser was
+  withdrawn, its jobs and captures deleted, and links to other sites are dropped now.
+- Run 1 (`live:2026-12-26`) was stopped by the owner. Its `finished_at` is the time of its last request, not the later
+  time at which the row was closed.
+- Docker is not used on this machine. Only the CI file describes a PostgreSQL service container; CI has not run yet.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from .. import text as T
@@ -33,6 +33,11 @@ def _clean(value: str | None, limit: int) -> str | None:
     return value or None
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    """A date without a zone counts as UTC, so that it can be compared with the capture time."""
+    return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value
+
+
 def _salary(j: ParsedJob) -> tuple[float | None, float | None]:
     lo, hi = j.salary_min, j.salary_max
     lo = lo if lo and 0 < lo < 1e10 else None
@@ -51,7 +56,7 @@ def to_row(j: ParsedJob, captured_at: datetime) -> dict[str, Any] | None:
     lo, hi = _salary(j)
     currency = (j.salary_currency or "").upper()
     # A publish date after the capture is impossible. One day of slack covers time zones.
-    published = j.published_at
+    published, updated = _aware(j.published_at), _aware(j.updated_at)
     if published and (published - captured_at).total_seconds() > 86400:
         published = None
     return {
@@ -77,5 +82,5 @@ def to_row(j: ParsedJob, captured_at: datetime) -> dict[str, Any] | None:
         "desc_hash": T.desc_hash(text),
         "simhash": T.simhash(text),
         "published_at": published.isoformat() if published else None,
-        "source_updated_at": j.updated_at.isoformat() if j.updated_at else None,
+        "source_updated_at": updated.isoformat() if updated else None,
     }

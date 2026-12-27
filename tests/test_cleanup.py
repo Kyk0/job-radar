@@ -28,3 +28,14 @@ async def test_only_old_live_bodies_are_deleted(pool: Any, tmp_path: Path,
     out = await cleanup.cleanup(pool, 7)
     assert out["deleted_files"] == 1
     assert {n for n, s in shas.items() if rawstore.raw_path(s).exists()} == {"shared", "new", "archive"}
+
+
+def test_a_date_without_a_zone_is_utc() -> None:
+    from datetime import UTC, datetime
+
+    from jobradar.parsers.base import ParsedJob
+    from jobradar.pipeline.normalize import to_row
+
+    row = to_row(ParsedJob("1", "https://x/1", "Cook", published_at=datetime(2026, 12, 1)),
+                 datetime(2026, 12, 27, tzinfo=UTC))
+    assert row and row["published_at"] == "2026-12-01T00:00:00+00:00"

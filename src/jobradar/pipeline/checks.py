@@ -22,8 +22,7 @@ from typing import Any, NamedTuple
 
 import asyncpg
 
-from .. import db
-from ..text import EMAIL, PHONE, PHONE_LABEL
+from .. import db, pii
 from .dedupe import company_groups
 
 log = logging.getLogger("jobradar.checks")
@@ -199,9 +198,11 @@ async def mirror_checks(conn: Any, run_id: int) -> list[Issue]:
 
 
 def _contact_kinds(batch: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    patterns = {"email": EMAIL, "phone": PHONE, "labelled_phone": PHONE_LABEL}
-    return [(source, kind) for source, text in batch
-            for kind, p in patterns.items() if p.search(text)]
+    out = []
+    for source, text in batch:
+        marks = {s.mark for part in text.split("\n", 1) for s in pii.strict_spans(part)}
+        out += [(source, mark.strip("[]").split(" ")[0]) for mark in marks]
+    return out
 
 
 async def contact_checks(conn: Any, run_id: int, workers: int = 8) -> list[Issue]:

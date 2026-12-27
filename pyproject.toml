@@ -23,6 +23,12 @@ dependencies = [
   "geonamescache>=3.0.2",
   "pycountry>=26.2.16",
   "langdetect>=1.0.9",
+  "spacy>=3.8,<3.9",
+  "gender-guesser>=0.4.0",
+  "phonenumbers>=9.0.46",
+  "xx-ent-wiki-sm",
+  "en-core-web-sm",
+  "de-core-news-sm",
 ]
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "mypy>=1.11", "ruff>=0.6", "types-PyYAML", "types-python-dateutil"]
@@ -43,6 +49,7 @@ select = ["E", "F", "I", "B", "UP", "ASYNC"]
 "src/jobradar/parsers/sites/*" = ["E501", "I001", "B"]
 # Long word lists in many languages.
 "src/jobradar/discovery/*" = ["E501"]
+"src/jobradar/pii*.py" = ["E501"]
 [tool.mypy]
 python_version = "3.12"
 files = ["src"]
@@ -55,3 +62,8 @@ ignore_errors = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+[tool.uv.sources]
+xx-ent-wiki-sm = { url = "https://github.com/explosion/spacy-models/releases/download/xx_ent_wiki_sm-3.8.0/xx_ent_wiki_sm-3.8.0-py3-none-any.whl" }
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
+de-core-news-sm = { url = "https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl" }

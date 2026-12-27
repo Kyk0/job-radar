@@ -12,6 +12,8 @@ import geonamescache
 import pycountry
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
+from . import pii
+
 BLOCK = {"p", "div", "li", "ul", "ol", "br", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section"}
 
 
@@ -39,56 +41,17 @@ def _tidy(text: str) -> str:
     return re.sub(r"\s*\n\s*", "\n", text).strip()
 
 
-# ---- personal data -------------------------------------------------------------------------
-
-EMAIL = re.compile(r"[\w.+'-]+\s?(?:@|\(at\)|\[at\])\s?[\w-]+(?:\s?\.\s?[\w-]+)*\.[a-z]{2,}", re.I)
-PHONE = re.compile(
-    r"(?<![\w/=.-])(?:"
-    r"(?:\+|00)\d{1,3}[\s().\-/]*\d(?:[\s().\-/]{0,3}\d){6,12}"  # international
-    r"|\(\d{3}\)\s?\d{3}[-.\s]\d{4}|\d{3}[-.]\d{3}[-.]\d{4}"  # north american
-    r")(?![\w%])"
-)
-_DIGITS = r"[+(]{0,2}\d(?:[\s().\-/]{0,3}\d)"
-PHONE_LABEL = re.compile(
-    r"\b(?:(?:tel|tél|telf|phone|telephone|téléphone|telefon|telefono|teléfono|telefone|telefonas|"
-    r"telefonnummer|rufnummer|puh|puhelin|tālr|tālrunis|tlf|mob|mobil|mobile|handy|whatsapp|"
-    r"call us|call me)\b[\s.:]*(?:(?:nr|nummer|number|at|on|op|på|unter|under)\b[\s.:]*)?"
-    + _DIGITS + r"{5,13}"
-    # "ring mig på 25 46 53 02", "unter 040 75304", "au 012/345 678": a verb, or a small word and a
-    # national number that starts with 0. Dates such as 01/02/2027 are left alone.
-    r"|(?:ring|bel|call|contact|kontakt\w*|ruf\w*)\b[^\d\n]{0,14}" + _DIGITS + r"{7,12}"
-    r"|(?:på|unter|op|au|on|at)\s+(?!\d{1,2}[./\-]\d{1,2}[./\-]\d)(?=0)" + _DIGITS + r"{7,12})(?!\w)",
-    re.I,
-)
-# Two to three capitalised words after a label that announces a contact person.
-_NAME = r"(?:[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+ ){1,2}[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+"
-CONTACT = re.compile(
-    r"((?i:contact(?: person)?|recruiter|hiring manager|talent (?:acquisition )?partner|"
-    r"your contact|ansprechpartner(?:in)?|ihr kontakt|kontaktperson|kontaktinis asmuo|"
-    r"kontaktpersona|kontaktisik|personvastutav|questions\?? contact|please contact|"
-    r"reach out to|get in touch with)\s*(?:(?i:is|ist)\b)?\s*[:\-–]?\s*)" + _NAME
-)
-
-# "Hi, I'm Emilia, Head of Support": the author introduces themselves.
-INTRO = re.compile(
-    r"((?:\b[Hh]i|\b[Hh]ello|\b[Hh]ey)\W{1,6}(?:[Ii]['’]m|[Ii] am|[Mm]y name is)\s+)"
-    r"[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+(?:\s+[A-ZÀ-ÖØ-ÞĀ-Ž][\w'’\-]+){0,2}"
-)
-# "... daglig leder Linnea Eriksen tlf [phone removed]": a name right before contact data.
-NAME_BEFORE = re.compile(r"\b" + _NAME + r"(?=[^\n\[]{0,15}\[(?:phone|email) removed\])")
+# ---- personal data (see pii.py) ---------------------------------------------------------------
 
 
 def scrub_pii(text: str) -> str:
-    """Remove emails, phone numbers and names that follow a contact label.
+    """Remove emails, phone numbers, links to people and names of contact persons from a text."""
+    return pii.scrub(text)
 
-    A name without any label cannot be told from a product or a city by a rule, so it can remain.
-    """
-    text = EMAIL.sub("[email removed]", text)
-    text = PHONE_LABEL.sub("[phone removed]", text)
-    text = PHONE.sub("[phone removed]", text)
-    text = NAME_BEFORE.sub("[name removed]", text)
-    text = INTRO.sub(r"\1[name removed]", text)
-    return CONTACT.sub(r"\1[name removed]", text)
+
+def scrub_title(text: str) -> str:
+    """Emails, links and phones only: rules for names would damage 'Contact Center Agent'."""
+    return pii.scrub_short(text)
 
 
 # ---- titles and text identity ---------------------------------------------------------------

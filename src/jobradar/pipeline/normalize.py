@@ -42,11 +42,11 @@ def _salary(j: ParsedJob) -> tuple[float | None, float | None]:
 
 def to_row(j: ParsedJob, captured_at: datetime) -> dict[str, Any] | None:
     """None if the item cannot be a job (no id, title or link)."""
-    title = _clean(T.scrub_pii(j.title or ""), 400)
+    title = _clean(T.scrub_title(j.title or ""), 400)
     if not title or not j.external_id or not j.url:
         return None
     text = T.scrub_pii(T.html_to_text(j.description_html))[:MAX_DESCRIPTION]
-    location = _clean(j.location_raw, 400)
+    location = _clean(T.scrub_title(j.location_raw or ""), 400)
     workplace = WORKPLACE.get((j.workplace or "").lower()) or T.detect_workplace(title, location)
     lo, hi = _salary(j)
     currency = (j.salary_currency or "").upper()
@@ -66,7 +66,7 @@ def to_row(j: ParsedJob, captured_at: datetime) -> dict[str, Any] | None:
         "remote": None if workplace is None else workplace == "remote",
         "workplace": workplace,
         "level": T.detect_level(title),
-        "department": _clean(j.department, 300),
+        "department": _clean(T.scrub_title(j.department or ""), 300),
         "employment_type": _clean(j.employment_type, 100),
         "salary_min": lo,
         "salary_max": hi,

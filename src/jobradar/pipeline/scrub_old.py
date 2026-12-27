@@ -155,13 +155,15 @@ async def _named(pool: asyncpg.Pool) -> set[str]:
 
 async def delete_old(pool: asyncpg.Pool) -> Counter[str]:
     named = await _named(pool)
-    old = [r[0] for r in await pool.fetch(
-        "SELECT old_sha FROM raw_rehash o WHERE new_sha IS DISTINCT FROM old_sha AND NOT EXISTS ("
+    used = {r[0] for r in await pool.fetch("SELECT DISTINCT sha256 FROM captures")}
+    old = [(r[0], r[1]) for r in await pool.fetch(
+        "SELECT old_sha, new_sha FROM raw_rehash o WHERE new_sha IS DISTINCT FROM old_sha AND NOT EXISTS ("
         "  SELECT 1 FROM raw_rehash n WHERE n.new_sha=o.old_sha AND n.version>=o.version)")]
     gone = kept = 0
-    for sha in old:
+    for sha, new in old:
         path = rawstore.raw_path(sha)
-        if sha in named:
+        # A PDF or a picture cannot be checked: a line in the request log is no reason to keep it.
+        if sha in (used if new is None else named):
             kept += path.exists()
         elif path.exists():
             path.unlink()

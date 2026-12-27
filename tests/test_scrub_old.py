@@ -45,6 +45,9 @@ async def test_old_data_is_cleaned(pool: Any, tmp_path: Path, monkeypatch: pytes
     company = await pool.fetchval("SELECT company_id FROM sources WHERE id=$1", source)
     await pool.execute("INSERT INTO career_checks(company_id, site, outcome, pages) VALUES ($1,'x','ok',$2)",
                        company, [{"sha": dirty, "url": "http://x"}])
+    run = await pool.fetchval("INSERT INTO runs(kind, run_key) VALUES ('live', 't') RETURNING id")
+    await pool.execute("INSERT INTO requests(run_id, source_id, host_key, url, purpose, meta) "
+                       "SELECT $3, $1, 'x', 'http://x/a.pdf', 'career_page', $2", source, {"sha": pdf}, run)
     await pool.execute("INSERT INTO parser_checks(site, kind, source_id, parser, train_hashes, test_hashes, left_out) "
                        "VALUES ('x','holdout',$1,'site:x',$2,$3,0)", source, [dirty], [clean])
     job = await pool.fetchval(

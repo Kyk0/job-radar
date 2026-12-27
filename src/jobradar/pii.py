@@ -400,6 +400,11 @@ _OUR = re.compile(r",\s(?:(?:our|the|unser\w*|notre|onze|de|nuestr[oa]|nostr[oa]
                   r"(?:[\w&-]+\s){0,3}?(?:(?:Co-)?C[A-Z]{1,3}O|Head|VP|Director\w*|Direktor\w*|Lead|Leiter\w*|Manager\w*|Founder|Gründer\w*|Chief)\b")
 
 
+# First words of towns, which the language model likes to take for people: "Dolní Bukovsko", "Bad Homburg".
+_PLACE = re.compile(r"(?:Dolní|Horní|Nov[áéý]|Velk[áéý]|Mal[áéý]|Star[áéý]|Česk[áéý]|Nowy|Nowa|Stary|Stara|Woln[ay]|Bad|Sankt|St\.|San|Santa|"
+                    r"São|Saint|Sainte|Los|Las|Fort|Mount|Port|Novi|Donj[ai]|Gornj[ai]|Castel|Monte)[ -](?=\w)")
+
+
 class _Finder:
     """Names in one text. `tight` positions and model answers are computed once per window."""
 
@@ -449,6 +454,8 @@ class _Finder:
         return bool(re.match(r" \d{1,3}(?![\d/ .()\-\u2010-\u2015]*\d)", after))  # a street with a house number
 
     def add(self, start: int, end: int) -> None:
+        if _PLACE.match(self.text, start, end):
+            return
         words = re.findall(r"[^\W\d_]+", self.text[start:end])
         if all(w.isupper() for w in words) and (len(words) == 1 or max(map(len, words)) <= 4):
             return  # PIM, SAP FICO, MEA

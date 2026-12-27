@@ -281,3 +281,9 @@ def test_long_words_do_not_stop_the_crawler(markup: str) -> None:
     started = time.monotonic()
     pii_body.clean_body((markup % ("aB3+" * 100_000)).encode())
     assert time.monotonic() - started < 10
+
+
+def test_town_beside_contact_data_stays() -> None:
+    text = "Kontakt: Dolní Bukovsko, Libochovice\nJana Mustermannová, jana@firma.cz"
+    done = pii.scrub(text)
+    assert "Dolní Bukovsko, Libochovice" in done and "Jana" not in done

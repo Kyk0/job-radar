@@ -287,3 +287,10 @@ def test_town_beside_contact_data_stays() -> None:
     text = "Kontakt: Dolní Bukovsko, Libochovice\nJana Mustermannová, jana@firma.cz"
     done = pii.scrub(text)
     assert "Dolní Bukovsko, Libochovice" in done and "Jana" not in done
+
+
+@pytest.mark.parametrize("value", ["Summit, NJ 07901-2140", "São Paulo - SP, 01333-010", "Camden, NJ 08102 | 39.944786 | -75.121724",
+                                   "MG - 01.001.01.05.01.01.01.00.02.01.00.1", "Azubi ab 07.2027 / 08.2027", "0022 - 9085500",
+                                   "Aalekistevej 168-172 2720 Vanløse"])
+def test_postcodes_and_codes_stay(value: str) -> None:
+    assert pii.scrub_short(value) == value and pii.scrub(value) == value

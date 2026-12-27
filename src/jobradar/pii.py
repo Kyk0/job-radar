@@ -110,7 +110,7 @@ _NOT_BEFORE = r"(?<![\w/=&#%$€£+])(?<!\d[.,\-])(?<![\w.]-)"
 _NOT_AFTER = r"(?![\w%]|-\w)"
 # After a plus the number may run into the next word: "+370 5 1234567Send us your CV".
 INTL = re.compile(rf"{_NOT_BEFORE}(?:(?:\+|\uff0b|\(\+)\s?{_RUN}{{7,15}}(?![\d%]|-\d)|00\s?(?=[1-9]){_RUN}{{7,15}}(?![\w%]|-\d))")
-NANP = re.compile(r"(?<![\w/=.$€£+-])(?:\+?1[-.\s])?(?:\(\d{3}\)\s?|\d{3}([-.\s\u2010-\u2015]))\d{3}[-.\s\u2010-\u2015]\d{4}(?![\w%-])")
+NANP = re.compile(r"(?<![\w/=.$€£+-])(?:\+?1[-.\s])?(?:\([2-9]\d{2}\)\s?|[2-9]\d{2}([-.\s\u2010-\u2015]))\d{3}[-.\s\u2010-\u2015]\d{4}(?![\w%-])")
 ZERO = re.compile(rf"{_NOT_BEFORE}\(?0{_SEP}{{0,2}}[1-9](?:{_SEP}{{0,3}}\d){{6,11}}{_NOT_AFTER}")
 PHONE_WORD = re.compile(
     r"(?<!\w)(?:tel|tél|telf|tlfn?|tfn|phone|telephone|téléphone|telefon\w*|teléfono|telefone|telephon\w*|télephone|"
@@ -123,6 +123,7 @@ LABELLED = re.compile(
 # Digits that may be a phone number when they stand next to other contact data.
 NEARBY = re.compile(rf"{_NOT_BEFORE}(?<!\d )\(?{_RUN}{{6,13}}{_NOT_AFTER}")
 _DATE = re.compile(r"(?<!\d)(?:\d{1,2}[./\-\s]{1,2}\d{1,2}[./\-\s]{1,2}(?:19|20)\d\d|(?:19|20)\d\d[./\-]\d{1,2}[./\-]\d{1,2}"
+                   r"|(?:0?[1-9]|1[0-2])[./](?:19|20)\d\d\s?[/\-\u2010-\u2015]\s?(?:0?[1-9]|1[0-2])[./](?:19|20)\d\d"
                    r"|(?:19|20)\d\d\s?[/\-\u2010-\u2015]\s?(?:19|20)\d\d)(?!\d)")
 _TIME = re.compile(r"(?<!\d)[0-2]?\d[.:][0-5]\d\s?[-\u2010-\u2015/]+\s?[0-2]?\d[.:][0-5]\d(?!\d)")
 _THOUSANDS = re.compile(r"\d{1,3}(?:[\s.]\d{3})+")
@@ -132,6 +133,10 @@ _NUMBER_LABEL = re.compile(
     r"company|konto\w*|account|bic|rpps|finess|kodas|reg|cui|zip|plz|isbn|issn|doi|iso|din|en|nmls|eoe|"
     r"salary|gehalt|usd|eur|gbp|inr|chf|nok|sek|dkk|pln|huf|jpy)\b\W{0,3}(?:(?:nr|no|number|nummer|id|num|code)\b\W{0,3})?|[$€£#₹¥])\s*$", re.I)
 _MONEY_AFTER = re.compile(r"\s?(?:[$€£₹¥%]|(?:usd|eur|euro|gbp|kr|nok|sek|dkk|pln|zł|kč|czk|huf|inr|ft|chf|brutto|gross|per|p\.a)\b)", re.I)
+
+
+# ZIP+4 "07901-2140", Brazilian "01333-010", "08102 | 39.94" with coordinates, "0022 - 9085500" of a cost centre
+_POSTCODE = re.compile(r"(?:\d{5}-\d{3,4}|\d{4} - \d{7})$|\d{5}\s?\|")
 
 
 def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
@@ -145,7 +150,10 @@ def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
         return False
     if re.fullmatch(r"[0-2]\d[0-5]\d\s?[-\u2010-\u2015]\s?[0-2]\d[0-5]\d", raw.strip()):  # 0900-1730
         return False
-    if len(re.findall(r"\.00(?=\.)", raw)) >= 2:  # 01.00.02.01.00.1 is an account code
+    # 01.00.02.01.00.1 is an account code, also when only a part of it was matched
+    if len(re.findall(r"\.00(?=\.)", raw)) >= 2 or re.match(r"\.\d", text[end:end + 2]) or re.search(r"\d\.$", text[max(0, start - 2):start]):
+        return False
+    if _POSTCODE.match(raw):
         return False
     if (digits.endswith("00000") and not re.match(r"\+\d+[ /-]", raw)) or len(set(digits)) == 1:
         return False

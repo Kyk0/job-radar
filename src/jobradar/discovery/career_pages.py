@@ -40,7 +40,7 @@ from ..parsers.jsonld import (
     site_key,
 )
 from ..parsers.registry import PLATFORMS
-from ..pipeline.runs import get_run
+from ..pipeline.runs import finish_run, get_run
 from ..text import fold
 from .candidates import parse_url
 
@@ -118,6 +118,8 @@ OTHER_PLATFORMS = {name: re.compile(p, re.I) for name, p in {
     "viterbit": r"viterbit\.com", "lumesse": r"lumessetalentlink\.com|recruitmentplatform\.com",
     "b-ite": r"b-ite\.com", "onecruiter": r"onecruiter\.com", "mainder": r"mainder\.ai",
     "helixjobs": r"helixjobs\.com", "datacruit": r"datacruit\.com", "talos": r"talosats-careers\.com",
+    "jobtrain": r"jobtrain\.co\.uk", "dayforce": r"dayforcehcm\.com", "paylocity": r"paylocity\.com",
+    "hellowork": r"magnet\.work|recruteur\.hellowork\.com", "reach-ats": r"reach-ats\.com", "dream.jobs": r"dream\.jobs",
     "werecruit": r"werecruit\.io", "rippling": r"rippling\.com", "ukg": r"ultipro\.com|ukg\.net", "hirehive": r"hirehive\.com",
     "50skills": r"50skills\.com", "alfred": r"alfred\.is", "nexxt": r"hrpuls|hr4you|hansalog|pi-asp\.de",
     "teamdash": r"teamdash\.com", "haileyhr": r"haileyhr", "jobadder": r"jobadder", "factorial": r"factorialhr\.",
@@ -663,6 +665,7 @@ async def run(countries: Iterable[str] | None, limit: int | None, parallel: int,
 
         await asyncio.gather(*(one(r) for r in rows))
         await client.http.aclose()
+    await finish_run(pool, run_id)
     await pool.close()
     return counts
 

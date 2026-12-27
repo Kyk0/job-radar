@@ -47,7 +47,8 @@ async def test_job_pages_are_fetched_only_until_they_give_a_description(pool: An
         (URL, "listing"), (URL + "?page=2", "page"), (URL + "/1", "detail"), (URL + "/2", "detail")]
     assert all(r["meta"]["js"] and r["meta"]["link_re"] for r in rows), "every page keeps the source's flags"
     await answer(pool, first, URL + "/1", DETAIL)
-    jobs = await pool.fetch("SELECT external_id, title, description, country FROM jobs WHERE source_id=$1 ORDER BY 1", sid)
+    jobs = await pool.fetch(
+        "SELECT external_id, title, description, country FROM jobs WHERE source_id=$1 ORDER BY 1", sid)
     assert [tuple(j) for j in jobs] == [("/jobs/1", "Cook", "Cook food", "LT"), ("/jobs/2", "Driver", None, "LT")]
 
     second = await runs.get_run(pool, "live", "live:2")

@@ -19,7 +19,7 @@ import asyncpg
 
 from .. import db, rawstore
 from ..parsers.registry import SITES
-from ..pipeline.runs import get_run
+from ..pipeline.runs import finish_run, get_run
 from .career_pages import Page, SiteClient, site_key
 from .terms import check_terms
 
@@ -113,7 +113,8 @@ async def run() -> Counter[str]:
     run_id = await get_run(pool, "validate", f"validate:career:{datetime.now(UTC).date()}")
     client = SiteClient(pool, run_id)
     rows = await pool.fetch(
-        "SELECT DISTINCT ON (k.company_id) k.*, a.attempt FROM career_checks k JOIN parser_attempts a ON a.site=k.site AND a.status='accepted' "
+        "SELECT DISTINCT ON (k.company_id) k.*, a.attempt FROM career_checks k "
+        "JOIN parser_attempts a ON a.site=k.site AND a.status='accepted' "
         "WHERE a.source_id IS NULL AND k.outcome='candidate' "
         # Sister companies often share one career page: it is one source.
         "AND NOT EXISTS (SELECT 1 FROM career_checks o JOIN parser_attempts oa ON oa.site=o.site "
@@ -138,6 +139,7 @@ async def run() -> Counter[str]:
     counts["unused parsers removed"] = await prune(pool)
     counts["marked as partial lists"] = await mark_partial(pool)
     await client.http.aclose()
+    await finish_run(pool, run_id)
     await pool.close()
     return counts
 

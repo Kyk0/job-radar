@@ -110,6 +110,7 @@ class Site:
         pages = [p | {"likely": looks_like_job(p["url"], rawstore.load(p["sha"]))} if p["type"] == "detail" else p
                  for p in row["pages"]]
         train, holdout = split(pages)
+        self.hashes: dict[str, list[str]] = {"train": [], "holdout": []}  # kept with every attempt as evidence
         self.train = self._write(train, "train")
         self.holdout = self._write(holdout, "holdout")
         self.nav = nav
@@ -120,6 +121,7 @@ class Site:
         for i, p in enumerate(pages):
             path = self.dir / f"{part}_{p['type']}_{i}.html"
             path.write_bytes(rawstore.load(p["sha"]))
+            self.hashes[part].append(p["sha"])
             out.append(to_saved(p, path, self.listing, {"repair": True} if p.get("repair") else {}))
         return out
 
@@ -201,9 +203,11 @@ async def record(pool: asyncpg.Pool, site: Site, attempt: int, agent: str, start
         "code_path=$7, train_result=$8, holdout_result=$9, reference_result=$10",
         site.slug, attempt, agent, started, status, reason[:1000],
         str(code.relative_to(ROOT)) if code else None,
-        (train.numbers | {"ok": train.ok, "messages": train.messages[:8], "usage": usage})
+        (train.numbers | {"ok": train.ok, "messages": train.messages[:8], "usage": usage,
+                            "page_hashes": site.hashes["train"]})
         if train else {"usage": usage},
-        (hidden.numbers | {"ok": hidden.ok, "messages": hidden.messages[:8]}) if hidden else None, reference)
+        (hidden.numbers | {"ok": hidden.ok, "messages": hidden.messages[:8], "page_hashes": site.hashes["holdout"]})
+        if hidden else None, reference)
 
 
 def keep(site: Site, attempt: int, box: Path) -> Path | None:

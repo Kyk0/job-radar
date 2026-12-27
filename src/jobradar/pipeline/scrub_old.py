@@ -68,7 +68,9 @@ def _raw_files() -> dict[str, float]:
 async def clean_files(pool: asyncpg.Pool, workers: int) -> Counter[str]:
     done = {r[0] for r in await pool.fetch(
         "SELECT old_sha FROM raw_rehash WHERE version=$1 UNION SELECT new_sha FROM raw_rehash "
-        "WHERE version=$1 AND new_sha IS NOT NULL", pii_body.VERSION)}
+        "WHERE version=$1 AND new_sha IS NOT NULL "
+        # originals that an earlier version replaced and that wait for the delete step
+        "UNION SELECT old_sha FROM raw_rehash WHERE new_sha IS DISTINCT FROM old_sha", pii_body.VERSION)}
     waiting = {r[0] for r in await pool.fetch("SELECT sha256 FROM captures WHERE parse_status='pending'")}
     files = await asyncio.to_thread(_raw_files)
     limit = time.time() - YOUNG
@@ -296,6 +298,8 @@ async def reread(pool: asyncpg.Pool, workers: int) -> Counter[str]:
         async with gate:
             r = await loop.run_in_executor(ex, _read_twice, cap, old.get(cap["sha256"]))
             async with pool.acquire() as c, c.transaction():
+                # The lock of parse.store_result: a crawl may write jobs of the same source.
+                await c.execute("SELECT pg_advisory_xact_lock(1, $1::int)", cap["source_id"] % 2**31)
                 n = await c.execute(_REREAD_JOBS, r["rows"], cap["source_id"], cap["captured_at"])
                 m = await c.execute(_REREAD_SNAPSHOTS, r["rows"], cap["source_id"], cap["id"])
             out.update(captures=1, compared=r["compared"], different=bool(r["differs"]), jobs_read=r["jobs"],

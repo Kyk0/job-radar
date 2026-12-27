@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 1  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 2  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):

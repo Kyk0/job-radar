@@ -155,6 +155,11 @@ def test_robots_comments_are_dropped() -> None:
     ("Your recruiting partner for this role is Johnny (he/him).", ["Johnny"]),
     ("Interview: meet Sandra Doe, Payables, and Katrin from our People team", ["Sandra", "Katrin"]),
     ("Meet the Talent team, Rachel U. first", ["Rachel"]),
+    ("Wir bauen Software.\nVielen Dank\nIsabel Musterfrau", ["Isabel", "Musterfrau"]),
+    ("Work directly with Abigail Exampleton, Head of Global Revenue, on plans", ["Abigail", "Exampleton"]),
+    ("Zögere bitte nicht, Ricardo zu kontaktieren!", ["Ricardo"]),
+    ("Du arbeitest eng mit Konrad (Head of Growth) zusammen", ["Konrad"]),
+    ("Στείλε το βιογραφικό σου ή απευθύνσου στο 2810000123 (Δευτέρα)", ["2810000123"]),
 ])
 def test_first_names_of_contacts(text: str, gone: list[str]) -> None:
     out = pii.scrub(text)

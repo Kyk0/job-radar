@@ -59772,3 +59772,6 @@ złożonych
 ~!santa
 ~!seo
 ~!ulm
+~!stanford
+~!georgia
+~!temel

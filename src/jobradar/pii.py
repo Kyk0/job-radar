@@ -115,7 +115,7 @@ PHONE_WORD = re.compile(
     r"(?<!\w)(?:tel|tél|telf|tlfn?|tfn|phone|telephone|téléphone|telefon\w*|teléfono|telefone|telephon\w*|télephone|"
     r"tel[eé]f|rufnummer|durchwahl|festnetz|puh|puhelin\w*|gsm|tālr\w*|mob|mobil\w*|móvil|cell\w*|cellulare|celular|handy\w*|"
     r"whats\s?app|viber|fax|telefax|call|llámanos|ring|bel|appelez|anruf\w*|telefoon\w*|komórk\w*|kom|тел\w*|моб\w*|"
-    r"direct|hotline|helpline|nummer\w*|numer|number|t|m|p|f|☎️?|📞|📱|✆|電話|전화|☏)(?!\w)[.:\s]*", re.I)
+    r"τηλ\w*|τηλέφωνο|στο|στον|καλέστε|direct|hotline|helpline|nummer\w*|numer|number|t|m|p|f|☎️?|📞|📱|✆|電話|전화|☏)(?!\w)[.:\s]*", re.I)
 LABELLED = re.compile(
     PHONE_WORD.pattern + r"(?:\((?:\w+\s?){1,3}\)|(?:nr|no|nummer|number|numer|us|me|oss|mig|meg|uns|at|on|op|på|unter|under|is|"
     r"au|al|pod|numeriu|to|til|till|direkte|direkt|op|zu|unserer?|onze|:|[^\d\s\w])[.:\s]*){0,4}(?P<num>[+(]{0,2}" + _RUN + r"{5,14})(?![\w%])", re.I)
@@ -369,7 +369,13 @@ _JOIN_BEFORE = re.compile(rf"(?<![\w@/-])({_TOKEN}){_JOIN}$")
 _PERSON_AFTER = re.compile(
     r"[ \t]*(?:\((?:she|he|they|sie|er|zij|hij|elle|il|ella)\b|"
     r"(?:from|in|aus|von|vom|z|ze|från|fra|van|uit|de|du|del|della|dal) (?:(?:our|the|unser\w*|dem|der|ons|onze|het|notre|la|nostro|nuestro|"
-    r"vårt|vores|vårt) )?(?:people|hr|human resources|talent|recruit\w*|recrut\w*|rekrut\w*|personal\w*)\b)", re.I)
+    r"vårt|vores|vårt) )?(?:people|hr|human resources|talent|recruit\w*|recrut\w*|rekrut\w*|personal\w*)\b|"
+    r"(?:zu |gerne |direkt )?(?:kontaktieren|anrufen|anschreiben)\b|(?:will|wird|zal) (?:contact|reach out|be in touch|call you|sich|contact)\b)", re.I)
+# "Joan (Head of Growth)": written out as a role, so the word before it is a person and not a product.
+_ROLE_IN_BRACKETS = re.compile(
+    r" ?\((?:our |the |your |unser\w* |dein\w* )?(?:head of|director|direct(?:eur|rice)|team ?lead\w*|vp|chief|c[etpofm]o\b|co-?founder|founder|"
+    r"gründer\w*|geschäftsführ\w*|people|talent|recruit\w*|hr\b|\w+ manager|\w+leit\w+|leit(?:er|ung)\w*)", re.I)
+_FORMAL = re.compile(r"(?:Frau|Herrn?|Mrs?\.?|Ms\.?|Mme|Madame|Monsieur|Dhr\.|dhr\.|Mevr\.|mevr\.|mevrouw|Sig\.(?:ra)?|Pani|Pan|Paní)\s+$")
 
 
 class _Finder:
@@ -424,6 +430,8 @@ class _Finder:
         words = re.findall(r"[^\W\d_]+", self.text[start:end])
         if all(w.isupper() for w in words) and (len(words) == 1 or max(map(len, words)) <= 4):
             return  # PIM, SAP FICO, MEA
+        if re.match(r"[A-Za-z]", self.text[start]) and re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", self.text[start:end]):
+            return  # Japanese has no spaces: a product name and the words after it look like one word
         self.found.append(Span(start, end, NAME_MARK))
 
     def lists(self, a: int, b: int) -> None:
@@ -542,6 +550,31 @@ class _Finder:
                     toks.pop()
                 self.add(toks[0][0], toks[-1][1])
 
+    def anywhere(self) -> None:
+        """Names that need no contact data beside them, because their place says what they are:
+        'Frau Jane Doe', 'Jane Doe, Head of Sales', or a line that is nothing but a full name."""
+        for m in CANDIDATE.finditer(self.text):
+            toks = _tokens(self.text, m.start(), m.end())
+            for i, (start, end, word) in enumerate(toks):
+                if not word[0].isupper() or not _is_first(word)[1] or word.isupper():
+                    continue
+                if _ROLE_IN_BRACKETS.match(self.text, end) and i == len(toks) - 1 and not self.company(start, end):
+                    self.add(start, end)
+                if not 2 <= len(toks) - i <= 4 or not all(
+                        _surname_ok(t, True) or _is_first(t)[0] for _, _, t in toks[i + 1:] if t[0].isupper()):
+                    continue
+                stop = toks[-1][1]
+                name = self.text[start:stop]
+                line_start = self.text.rfind("\n", 0, start) + 1
+                line_end = self.text.find("\n", stop)
+                rest = self.text[line_start:start] + self.text[stop:line_end if line_end >= 0 else len(self.text)]
+                # A firm called like a person is named again and again; a contact person once or twice.
+                alone = i == 0 and not rest.strip(" -•*|,.:") and self.text.count(name) <= 2
+                if (alone or before_role(self.text, stop) or _FORMAL.search(self.text, max(0, start - 12), start)) \
+                        and not self.company(start, stop):
+                    self.add(start, stop)
+                break
+
     def neighbours(self) -> None:
         """'Jane, Joan and Jack': a first name joined to a name we found, and full names close to it."""
         known = {(s.start, s.end) for s in self.found}
@@ -565,6 +598,7 @@ class _Finder:
             if _worth_a_model(self.text[a:b]):
                 self.models(a, b)
         self.intros()
+        self.anywhere()
         self.neighbours()
         for m in CJK_LABEL.finditer(self.text):
             self.add(m.start(1), m.end(1))

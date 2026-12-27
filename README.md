@@ -67,7 +67,7 @@ printf "port=54329\nlisten_addresses='127.0.0.1'\nunix_socket_directories='$PWD/
 systemctl --user enable --now $PWD/deploy/jobradar-postgres.service
 createdb -h 127.0.0.1 -p 54329 -U jobradar jobradar
 .venv/bin/jobradar migrate
-.venv/bin/python -m jobradar.discovery.candidates   # company names from Common Crawl
+.venv/bin/python -m jobradar.discovery.candidates   # company names from Common Crawl, about 7 minutes
 .venv/bin/jobradar discover
 .venv/bin/jobradar fetch --limit 50 && .venv/bin/jobradar finalize      # a small first run
 systemctl --user enable --now $PWD/deploy/jobradar-api.service          # search on http://127.0.0.1:8090

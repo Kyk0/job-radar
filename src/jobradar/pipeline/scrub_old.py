@@ -55,6 +55,9 @@ def _clean_file(sha: str) -> tuple[str, str | None]:
         clean = pii_body.clean_body(body)
     except pii_body.NotText:
         return sha, None
+    except Exception:  # one strange file must not stop the others; it is counted and stays on the list
+        log.exception("cannot clean %s", sha)
+        return sha, "failed"
     return sha, sha if clean == body else rawstore.write_clean(clean)
 
 
@@ -77,7 +80,8 @@ async def clean_files(pool: asyncpg.Pool, workers: int) -> Counter[str]:
         for i in range(0, len(todo), BATCH):
             rawstore.check_disk()
             pairs = await asyncio.gather(*[loop.run_in_executor(ex, _clean_file, s) for s in todo[i:i + BATCH]])
-            pairs = [p for p in pairs if p[1] != ""]
+            totals["failed"] += sum(p[1] == "failed" for p in pairs)
+            pairs = [p for p in pairs if p[1] not in ("", "failed")]
             async with pool.acquire() as c, c.transaction():
                 changed = [p for p in pairs if p[1] and p[0] != p[1]]
                 await c.execute(

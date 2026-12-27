@@ -7,6 +7,7 @@ import json
 import re
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -173,3 +174,20 @@ def test_escapes_in_scripts_survive() -> None:
 def test_name_beside_a_contact_link() -> None:
     page = b"<html><h2>Your team</h2><div><p>Jane Doe</p><a href='https://www.linkedin.com/in/jane-doe'>Profile</a></div>"
     assert b"Jane" not in pii_body.clean_body(page)
+
+
+def test_bytes_that_are_no_utf8() -> None:
+    body = "<p>Kontakt: Jane Doe ©, jane@example.com</p>".encode("latin-1")
+    out = pii_body.clean_body(body)
+    assert b"Doe" not in out and b"\xa9" in out
+
+
+def test_a_body_that_cannot_be_cleaned_is_not_stored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(body: bytes) -> bytes:
+        raise RuntimeError
+
+    monkeypatch.setattr(rawstore, "RAW", tmp_path)
+    monkeypatch.setattr(rawstore, "clean_body", broken)
+    with pytest.raises(rawstore.NotText):
+        rawstore.save(b"<p>x</p>")
+    assert not list(tmp_path.iterdir())

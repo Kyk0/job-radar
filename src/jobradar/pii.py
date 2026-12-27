@@ -596,9 +596,14 @@ def _model(name: str) -> Any:
     return nlp
 
 
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
 @lru_cache(maxsize=20_000)
 def _model_people(text: str) -> tuple[tuple[int, int], ...]:
     """Character ranges that the models call a person."""
+    # Bytes that are no UTF-8 are kept as lone surrogates, which spaCy refuses.
+    text = _SURROGATE.sub("?", text)
     names = ["xx_ent_wiki_sm", "de_core_news_sm" if len(_GERMAN.findall(text)) >= 2 else "en_core_web_sm"]
     out: set[tuple[int, int]] = set()
     for name in names:

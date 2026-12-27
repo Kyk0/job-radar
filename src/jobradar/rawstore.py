@@ -40,9 +40,20 @@ def check_disk() -> None:
         raise DiskFull(f"only {free:.1f} GB free, limit is {settings.disk_min_free_gb}")
 
 
+def _clean(body: bytes) -> bytes:
+    """A body that the cleaning cannot read is refused like a picture: never store it unchecked, and
+    never let one strange page stop a crawl."""
+    try:
+        return clean_body(body)
+    except NotText:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise NotText(f"cannot be cleaned: {type(e).__name__}") from e
+
+
 def save(body: bytes) -> str:
     """Clean and store. Takes up to seconds of CPU for a large body: use save_async in a crawler."""
-    return write_clean(clean_body(body))
+    return write_clean(_clean(body))
 
 
 _pool: ProcessPoolExecutor | None = None
@@ -62,13 +73,16 @@ async def save_async(body: bytes) -> str:
     global _pool
     if len(body) < 2000:
         return await asyncio.to_thread(save, body)
-    pool = _cleaners()
-    try:
-        clean = await asyncio.get_running_loop().run_in_executor(pool, clean_body, body)
-    except BrokenProcessPool:
-        if _pool is pool:
-            _pool = None  # the next call starts new workers
-        raise
+    for last in (False, True):
+        pool = _cleaners()
+        try:
+            clean = await asyncio.get_running_loop().run_in_executor(pool, _clean, body)
+            break
+        except BrokenProcessPool:
+            if _pool is pool:
+                _pool = None  # the next call starts new workers
+            if last:
+                raise
     return await asyncio.to_thread(write_clean, clean)
 
 

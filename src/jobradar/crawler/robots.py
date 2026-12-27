@@ -27,10 +27,14 @@ def usable(status: int | None) -> bool:
     return status is not None and status < 500 and status != 429
 
 
+_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}", re.I)  # "Disallow: /@user/" is a rule and stays
+
+
 def only_rules(body: str) -> str:
     """The lines a crawler reads. Comments go, because they often hold a name and an address."""
     lines = (line.split("#", 1)[0].strip() for line in body.splitlines())
-    return "\n".join(line for line in lines if re.match(r"[A-Za-z][A-Za-z -]{2,24}:", line) and "@" not in line)
+    return "\n".join(line for line in lines
+                     if re.match(r"[A-Za-z][A-Za-z -]{2,24}:", line) and not _ADDRESS.search(line))
 
 
 class Robots:

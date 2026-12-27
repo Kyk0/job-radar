@@ -287,8 +287,10 @@ async def reread(pool: asyncpg.Pool, workers: int) -> Counter[str]:
         "coalesce(c.meta->>'parser', s.parser) AS parser FROM captures c JOIN sources s ON s.id=c.source_id "
         "WHERE s.status<>'disabled' AND c.parse_status IN ('ok','empty','error') "
         "AND c.sha256 IN (SELECT new_sha FROM raw_rehash) ORDER BY c.captured_at, c.id")]
-    old = {r[0]: r[1] for r in await pool.fetch(
-        "SELECT new_sha, min(old_sha) FROM raw_rehash WHERE new_sha<>old_sha GROUP BY 1")}
+    old: dict[str, str] = {}
+    for r in await pool.fetch("SELECT new_sha, old_sha FROM raw_rehash WHERE new_sha<>old_sha ORDER BY 1, 2"):
+        if r[0] not in old and rawstore.raw_path(r[1]).exists():
+            old[r[0]] = r[1]
     out: Counter[str] = Counter()
     wrong: list[dict[str, Any]] = []
     loop = asyncio.get_running_loop()
@@ -304,6 +306,8 @@ async def reread(pool: asyncpg.Pool, workers: int) -> Counter[str]:
                 m = await c.execute(_REREAD_SNAPSHOTS, r["rows"], cap["source_id"], cap["id"])
             out.update(captures=1, compared=r["compared"], different=bool(r["differs"]), jobs_read=r["jobs"],
                        jobs_changed=int(n.split()[-1]), snapshots_changed=int(m.split()[-1]))
+            if out["captures"] % 5000 == 0:
+                log.info("%s of %d", dict(out), len(caps))
             if r["differs"]:
                 wrong.append({"capture": cap["id"], "parser": cap["parser"], "fields": r["differs"]})
 

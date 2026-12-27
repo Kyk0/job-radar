@@ -167,6 +167,10 @@ def test_robots_comments_are_dropped() -> None:
     ("Herr Dr. Gunther Mustermann\nZentraler Leiter EDV", ["Gunther", "Mustermann"]),
     ("Reporting to our VP of Marketing, Mike you will work alongside others", ["Mike"]),
     ("Du arbeitest eng mit unserer Kaufmännischen Leiterin Anabel und unserem Geschäftsführer Malte", ["Anabel", "Malte"]),
+    ("Ansprechpartner\nJennifer Muster & Franz Beispiel\nDatenschutz", ["Jennifer", "Muster", "Franz", "Beispiel"]),
+    ("Contact Jennifer Doe & Peter Roe, jobs@example.com", ["Jennifer", "Peter"]),
+    ("Interview with Theo Doe, then we decide", ["Theo", "Doe"]),
+    ("Bel of app gerust met Wouter van 't Voorbeeld 06 1234 5678", ["Wouter", "Voorbeeld"]),
     ("Anabel freut sich auf deine Nachricht", ["Anabel"]),
     ("Zögere bitte nicht, Ricardo zu kontaktieren!", ["Ricardo"]),
     ("Du arbeitest eng mit Konrad (Head of Growth) zusammen", ["Konrad"]),
@@ -267,6 +271,18 @@ def test_full_name_beside_a_phone_number_in_json() -> None:
     assert done == [{"id": 4}, "", "[phone removed]", "[email removed]", ""]
     keep = '{"title": "Erika Mustermann Fellow", "location": "San Francisco", "phone": ""}'
     assert pii_body.clean_json(keep) == keep
+
+
+@pytest.mark.parametrize("text", ["Contact: jobs@x.example\nEngel & Völkers", "Call us: 030 1234567, Morgan & Morgan is proud",
+                                  "Contact Alice & Bob at jobs@x.example", "Mail hr@x.example. Benefits at SoFi & Galileo page"])
+def test_firms_with_an_ampersand_stay(text: str) -> None:
+    firm = re.search(r"[\w]+ & \w+", text)
+    assert firm and firm[0] in pii.scrub(text)
+
+
+def test_name_beside_a_masked_number() -> None:
+    done = json.loads(pii_body.clean_json('[{"id": 4}, "Sabine Mustermann", "[phone removed]"]') or "")
+    assert done == [{"id": 4}, "", "[phone removed]"]
 
 
 def test_places_after_the_same_words_stay() -> None:

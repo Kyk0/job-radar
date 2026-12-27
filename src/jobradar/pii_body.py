@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 6  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 7  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):
@@ -515,7 +515,7 @@ def _person_beside_contact(strings: list[tuple[str, str, bool, int]], later: lis
     """A value that is only a full name, next to a value that is only an email or a phone number."""
     values = [(i, t, k, g) for i, (t, k, _, g) in enumerate(strings) if k != "\0" and t]
     contact = {n for n, (_, t, _, _) in enumerate(values)
-               if len(t) < 60 and any(c in t for c in "@0123456789") and any(
+               if MARKS.fullmatch(t.strip()) or len(t) < 60 and any(c in t for c in "@0123456789") and any(
                    s.end - s.start >= 0.7 * len(t.strip()) for s in pii.strict_spans(t))}
     for n in contact:
         for i, t, k, g in values[max(0, n - 3):n + 3]:

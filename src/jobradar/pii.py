@@ -306,17 +306,20 @@ def _known_names() -> frozenset[str]:
 
 _UP = r"[A-ZÀ-ÖØ-ÞĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮİĴĶĹĻĽĿŁŃŅŇŌŎŐŒŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽȘȚΑ-ΩА-ЯЁІЇЄҐ]"
 _TOKEN = rf"{_UP}[\w'’]*(?:-{_UP}?[\w'’]+)*"
-_PARTICLE = (r"(?:van der|van den|van de|van het|von der|von dem|de la|de los|de las|de|del|della|di|da|do|dos|das|du|la|le|van|von|"
+_PARTICLE = (r"(?:van der|van den|van de|van het|van ['’‘]t|in ['’‘]t|von der|von dem|de la|de los|de las|de|del|della|di|da|do|dos|das|du|la|le|van|von|"
              r"zu|zur|ten|ter|el|al|bin|ben|af|av|st\.|'t|d['’]|O['’]|y|e)")
 _GAP = r"[^\S\n]{1,2}"
 CANDIDATE = re.compile(rf"(?<![\w@/])(?:{_TOKEN})(?:{_GAP}(?:(?:{_PARTICLE}{_GAP})?{_TOKEN}|{_UP}\.(?={_GAP}{_UP}))){{0,4}}")
 _TOK = re.compile(rf"{_PARTICLE}(?={_GAP}{_UP})|{_TOKEN}|{_UP}\.")
 _AFTER_COMPANY = re.compile(
-    r"\s?(?:&(?!\s*(?:Team|Kolleg))|\+|(?:AG|GmbH|Ltd|Inc|LLC|LLP|SE|SA|NV|BV|B\.V|AB|AS|A/S|ApS|Oy|SpA|S\.p\.A|KG|OHG|PLC|plc|Corp\w*|"
+    r"\s?(?:\+|(?:AG|GmbH|Ltd|Inc|LLC|LLP|SE|SA|NV|BV|B\.V|AB|AS|A/S|ApS|Oy|SpA|S\.p\.A|KG|OHG|PLC|plc|Corp\w*|"
     r"Co|Company|Group|Gruppe|Holding\w*|Foundation|Stiftung|University|Universit\w+|Hospital|Clinic|Klinik\w*|School|College|"
     r"Street|St|Avenue|Ave|Road|Rd|Drive|Lane|Boulevard|Blvd|Platz|Plaza|Park|Airport|Center|Centre|Institut\w*|Museum|"
     r"Bank|Hotel\w*|Restaurant\w*|Stadium|Building|Tower|House|Haus|Award|Prize|Method\w*|Act)\b)|[-\s]?(?i:str\.|stra(?:ß|ss)e|weg|"
     r"allee|platz|straat|laan|gatan|vej|gate|ulica|iela|gatvė)\b")
+_FIRM_PAIR = re.compile(r"\b(?:Alice & Bob|Ben & Jerry|Reino & Aino|Marks & Spencer|Ernst & Young|Tom & Jerry|Mac & Jac)\b")
+_AMP_AFTER = re.compile(rf"\s?&\s?(?!Team|Kolleg)({re.escape(NAME_MARK)}|[\w-]+)")
+_AMP_BEFORE = re.compile(rf"(?:{re.escape(NAME_MARK)}|((?:[\w.-]+ ){{0,2}}[\w-]+))\s?&\s?$")
 _BEFORE_COMPANY = re.compile(r"(?:\b(?:\d{4,6}|San|Santa|South|North|East|West|New|Mount|Lake|Port|Fort|São|Saint|St|Sankt|Los|Las|rue|avenue|place|boulevard|via|calle|ulica|ul\.|al\.|university of|city of|St\.)\s|@|/)$", re.I)
 _ROLE_AFTER = re.compile(
     r"[ \t]*[,(|\n\u2010-\u2015-]{1,2}\s*(?:(?:our|onze|unser\w*|notre|vår|dein\w*|senior|sr\.?|lead|head of|corporate|internal|technical|"
@@ -398,6 +401,8 @@ _FORMAL = re.compile(r"(?:Frau|Herrn?|Mrs?\.?|Ms\.?|Mme|Madame|Monsieur|Dhr\.|dh
 _TELLS = re.compile(
     r"(?:\b(?i:stuur|mail|bel|app|send|schick\w*|sende\w*|richte\w*|envoie\w*|envoy\w*|adresse[rz]\w*|skicka\w*|envía\w*|enviar?|invia\w*)\b[^.!?\n]{0,40}\s"
     r"(?:naar|to|an|à|till|til|a)\s"
+    r"|\b(?i:interview|call|chat|conversation|gespräch|entretien|échange|meeting|case|gesprek|entrevista|colloquio|bel|app|mail|contact)\b[^.!?\n]{0,30}\s"
+    r"(?:with|mit|avec|met|con|med)\s"
     r"|(?:^|\n)[ \t]*(?i:(?:kind |best |warm |many )?(?:best|cheers|regards|thanks|groet\w*|groeten|grüße|gruß|cordialement|mvh|hälsningar|saludos|saluti)),?\s+"
     r"|\b(?i:our|unser\w*|notre|onze|nuestr[oa]|nostr[oa]|vores|vår)\s(?:[\w&/-]+\s){0,3}?(?:(?:Co-)?C[A-Z]{1,3}O|(?:VP|Head|Director)(?:\s(?:of\s)?[\w&]+){0,3}|"
     r"\w*[Ll]eiter(?:in)?|Geschäftsführer(?:in)?|(?:[A-Z][\w&]+\s){0,3}(?:Manager|Lead|Director)(?:in)?|[Rr]ecruiter(?:in)?|[Ff]ounder)[,:]?\s)$")
@@ -450,6 +455,24 @@ class _Finder:
                 return between.count("\n") <= 1 and all(w.casefold() in vocabulary()[2] for w in words)
         return False
 
+    def _ampersand(self, start: int, end: int, name: str) -> bool:
+        """'Morgan & Morgan' and 'Engel & Voelkers' are firms, 'Jane Doe & Joan Roe' are two contacts."""
+        if _FIRM_PAIR.search(self.text, max(0, start - 12), end + 12) or re.search(r"[a-z][A-Z]\w{0,3}$", self.text[start:end]):  # SoFi &
+            return bool(re.match(r"\s?&", self.text[end:end + 2]) or re.search(r"&\s?$", self.text[max(0, start - 2):start]))
+        right = _AMP_AFTER.match(self.text, end)
+        if right:
+            word = right[1]
+            if word != NAME_MARK and (not _is_first(word)[1] or word.casefold() == name.split()[-1]
+                                      or f"{name} & {word.casefold()}" in _known_names()):
+                return True
+        left = _AMP_BEFORE.search(self.text, max(0, start - 60), start)
+        if left and not left[0].startswith(NAME_MARK):
+            words = left[1].split()
+            if words[-1].casefold() == name.split()[0] or f"{words[-1].casefold()} & {name}" in _known_names():
+                return True
+            return not any(_is_first(w)[1] and not re.search(r"[a-z][A-Z]", w) for w in words[-3:])
+        return False
+
     def company(self, start: int, end: int) -> bool:
         after = self.text[end:end + 20]
         name = " ".join(self.text[start:end].split()).casefold()
@@ -457,7 +480,7 @@ class _Finder:
             return True
         if name in _known_names() or (" " in name and re.search(r"['’]s$", name)):
             return True
-        if _AFTER_COMPANY.match(after) or _BEFORE_COMPANY.search(self.text[max(0, start - 14):start]):
+        if self._ampersand(start, end, name) or _AFTER_COMPANY.match(after) or _BEFORE_COMPANY.search(self.text[max(0, start - 14):start]):
             return True
         return bool(re.match(r" \d{1,3}(?![\d/ .()\-\u2010-\u2015]*\d)", after))  # a street with a house number
 
@@ -611,7 +634,7 @@ class _Finder:
                 rest = self.text[line_start:start] + self.text[stop:line_end if line_end >= 0 else len(self.text)]
                 # A firm called like a person is named again and again; a contact person once or twice.
                 alone = i == 0 and not rest.strip(" -•*|,.:") and self.text.count(name) <= 2
-                if (alone or before_role(self.text, stop) or _FORMAL.search(self.text, max(0, start - 12), start)) \
+                if (alone or before_role(self.text, stop) or _TELLS.search(self.text, max(0, start - 80), start) or _FORMAL.search(self.text, max(0, start - 12), start)) \
                         and not self.company(start, stop):
                     self.add(start, stop)
                 break

@@ -561,7 +561,8 @@ class _Finder:
             for i, (start, end, word) in enumerate(toks):
                 if not word[0].isupper() or not _is_first(word)[1] or word.isupper():
                     continue
-                if _ROLE_IN_BRACKETS.match(self.text, end) and i == len(toks) - 1 and not self.company(start, end):
+                told = _ROLE_IN_BRACKETS.match(self.text, end) or _PERSON_AFTER.match(self.text, end)
+                if told and i == len(toks) - 1 and not self.company(start, end):
                     self.add(start, end)
                 if not 2 <= len(toks) - i <= 4 or not all(
                         _surname_ok(t, True) or _is_first(t)[0] for _, _, t in toks[i + 1:] if t[0].isupper()):

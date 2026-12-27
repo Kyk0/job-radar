@@ -66,11 +66,11 @@ def vocabulary() -> tuple[frozenset[str], frozenset[str], frozenset[str], frozen
 _AT = r"(?:@|\uff20|\s?[(\[{<]\s?(?:at|@|ät|a|arroba|æt|snabel-?a|kukac|zavináč)\s?[)\]}>]\s?)"
 _DOT = r"(?:\.|\s?[(\[{]\s?(?:dot|punkt|punt|point|punto|\.)\s?[)\]}]\s?)"
 EMAIL = re.compile(
-    rf"[\w.+'’&%-]*[\w+]{_AT}[\w\u2010\u2011-]+(?:{_DOT}[\w\u2010\u2011-]+)*{_DOT}[^\W\d_]{{2,}}(?![\w@])"
+    rf"[\w.+'’&%-]{{0,64}}[\w+]{_AT}[\w\u2010\u2011-]+(?:{_DOT}[\w\u2010\u2011-]+)*{_DOT}[^\W\d_]{{2,}}(?![\w@])"
     # "jane.doe at example dot com"
-    r"|[\w.+-]+ (?:at|AT) [\w-]+(?: (?:dot|DOT) [\w-]+)* (?:dot|DOT) [a-zA-Z]{2,}\b"
+    r"|[\w.+-]{1,64} (?:at|AT) [\w-]+(?: (?:dot|DOT) [\w-]+)* (?:dot|DOT) [a-zA-Z]{2,}\b"
     # an address with a space around the @; "from @example.com" names a domain, not a person
-    r"|(?P<loose>[\w.+-]+)\s?@\s?(?P<dom>[\w-]+(?:\s?\.\s?[\w-]+)*\.\s?[a-zA-Z]{2,})\b",
+    r"|(?P<loose>[\w.+-]{1,64})\s?@\s?(?P<dom>[\w-]+(?:\s?\.\s?[\w-]+)*\.\s?[a-zA-Z]{2,})\b",
     re.I,
 )
 # Links that lead to one person.

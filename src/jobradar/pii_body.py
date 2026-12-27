@@ -193,7 +193,8 @@ def _name_slug(names: frozenset[str]) -> re.Pattern[str] | None:
 
 
 # Not logo@2x.png and not the package lodash@4.17.min.js
-_URL_MAIL = re.compile(r"[\w.+-]+(?:@|%40)(?!\d[\w-]*\.)[\w-]+(?:\.[\w-]+)*\.(?!(?:png|jpe?g|gif|svg|webp|avif|css|m?js|html?|ico|pdf)\b)"
+# Bounded: a font inside a style sheet is one word of a million letters.
+_URL_MAIL = re.compile(r"[\w.+-]{1,64}+(?:@|%40)(?!\d[\w-]*\.)[\w-]+(?:\.[\w-]+)*\.(?!(?:png|jpe?g|gif|svg|webp|avif|css|m?js|html?|ico|pdf)\b)"
                        r"[a-z]{2,}(?![\w@-])", re.I)
 
 

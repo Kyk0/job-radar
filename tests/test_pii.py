@@ -272,3 +272,12 @@ def test_full_name_beside_a_phone_number_in_json() -> None:
 def test_places_after_the_same_words_stay() -> None:
     text = "You report to our VP of Marketing, Austin office. Send resumes to Osmo employees. Send samples to Paris. Our Sales Manager Dallas role is open."
     assert pii.scrub(text) == text
+
+
+@pytest.mark.parametrize("markup", ["<style>@font-face{src:url(data:font/woff2;base64,%s)} @media (x){}</style>",
+                                    "<p>a@b %s</p>", "<p title='a@b %s'>x</p>", "<script>x='a@b %s'</script>",
+                                    '{"a": "a@b %s"}', "<img src='data:image/png;base64,%s@'>", '<a rel=""x" %s >y@z</a>'])
+def test_long_words_do_not_stop_the_crawler(markup: str) -> None:
+    started = time.monotonic()
+    pii_body.clean_body((markup % ("aB3+" * 100_000)).encode())
+    assert time.monotonic() - started < 10

@@ -332,9 +332,13 @@ class Crawler:
         elapsed = int((time.monotonic() - t0) * 1000)
         ok = error is None and status in (200, 206)
         if ok:
-            sha = await asyncio.to_thread(rawstore.save, body)
-            await self._finish_ok(row, started, elapsed, status, body, sha, headers, final_url)
-            return
+            try:
+                sha = await rawstore.save_async(body)
+            except rawstore.NotText as e:  # a PDF or an image cannot be checked for contact data
+                error = str(e)
+            else:
+                await self._finish_ok(row, started, elapsed, status, body, sha, headers, final_url)
+                return
         # A connection that breaks inside a 200 answer is as temporary as one that never opened.
         retry = (status in RETRY_STATUS or broken) and row["attempts"] < MAX_ATTEMPTS
         error = error or f"HTTP {status}"

@@ -1,0 +1,580 @@
+"""Clean a whole response (HTML, JSON, RSS/XML) before it is written to disk.
+
+The parsers must read the cleaned body exactly like the original, so nothing is re-serialised: the
+original text is kept and only the found pieces are replaced, wherever they sit (between tags, in an
+attribute, in a JSON string inside a script).
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+from collections.abc import Callable, Iterator
+from functools import lru_cache
+from html.entities import html5
+from typing import Any
+
+from . import pii
+from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
+
+VERSION = 1  # raise it when the rules change; scrub_old then visits every file again
+
+
+class NotText(ValueError):
+    """The body is an image, a PDF, an archive: we cannot check it, so it is not stored."""
+
+
+_MAGIC = (b"%PDF", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"PK\x03\x04", b"\x1f\x8b", b"RIFF", b"\xd0\xcf\x11\xe0",
+          b"\x28\xb5\x2f\xfd", b"BZh", b"7z\xbc\xaf", b"OggS", b"ID3", b"wOF")
+
+
+# ---- names shared by the pieces of one advert ----------------------------------------------------------
+
+class Doc:
+    """Text pieces of one advert. A name found in one piece is removed from all of them."""
+
+    def __init__(self, page: bool = False) -> None:
+        self.names: set[str] = set()
+        self.first_alone = not page
+
+    def spans(self, text: str) -> list[Span]:
+        found = _find(text, self.first_alone)
+        self.names |= pii.names_in(text, found)
+        return list(found)
+
+    def more(self, text: str) -> list[Span]:
+        return pii.spread(text, frozenset(self.names), self.first_alone)
+
+
+@lru_cache(maxsize=2000)
+def _find(text: str, first_alone: bool) -> tuple[Span, ...]:
+    """Cached: many feeds hold one text two or three times, and companies repeat their boilerplate."""
+    return tuple(pii.find(text, first_alone))
+
+
+# ---- HTML -------------------------------------------------------------------------------------------------
+
+_BREAK = frozenset("p div li ul ol br h1 h2 h3 h4 h5 h6 tr section td th dt dd dl article header footer nav aside main table "
+                   "button option figure figcaption address blockquote hr form label title body head".split())
+_PIECE = re.compile(
+    r"<!--.*?-->|<!\[CDATA\[|\]\]>"
+    r"|<(?P<raw>script|style)\b(?P<rawattr>(?:[^\"'>]++|\"[^\"]*+\"|'[^']*+')*+)>(?P<code>.*?)</(?P=raw)\s*>"
+    r"|</?(?P<tag>[a-zA-Z][\w:-]*)(?:[^\"'>]++|\"[^\"]*+\"|'[^']*+')*+>|</?[a-zA-Z!?][^>]*>"
+    r"|&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});?",
+    re.S | re.I)
+_ATTR = re.compile(r"(?P<name>[^\s\"'<>/=]+)(?P<eq>\s*=\s*)(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<un>[^\s\"'>]+))")
+_CONTACT_HREF = re.compile(r"\s*(?:mailto|tel|sms|callto|whatsapp|skype|viber|tg|facetime)(?::|%3a)|\s*javascript:.{0,40}mail"
+                           r"|.*/cdn-cgi/l/email-protection", re.I)
+_URL_ATTR = frozenset("href src srcset action data-src data-srcset data-href poster cite formaction data-url".split())
+_TEXT_ATTR = frozenset("alt title aria-label placeholder content value summary data-title data-name data-author".split())
+_TAG_HINT = re.compile(r"@|mailto|tel:|sms:|callto|whatsapp|skype|wa\.me|cfemail|email-protection|linkedin\.com|xing\.com|calendly|"
+                       r"\bt\.me/|&#|%40|\{|\[|alt=|title=|label=|content=|\d{3}", re.I)
+_PORTRAIT = re.compile(r"(?:(?:portrait|porträt|foto|photo|bild|picture|headshot|profile|image|avatar)\W+(?:of|von|van|de|af|av)?\s*)?", re.I)
+
+
+def _entity(raw: str) -> str:
+    """The text of an entity, or the entity itself if browsers would show it as it is."""
+    if raw[1] == "#" or raw.endswith(";") or raw[1:] in html5:
+        return html.unescape(raw)
+    return raw
+
+
+class _View:
+    """The visible text of an HTML piece, with the source position of every character."""
+
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.parts: list[tuple[int, int, int, bool]] = []  # text position, source start, source end, is entity
+        self.tags: list[tuple[int, int, str]] = []         # source start, source end, kind
+        self.titles: list[tuple[int, int]] = []            # text ranges of links and main headings
+        texts: list[str] = []
+        size = at = 0
+        opened: dict[str, int] = {}
+
+        def text(value: str, a: int, b: int, entity: bool) -> None:
+            nonlocal size
+            if value:
+                self.parts.append((size, a, b, entity))
+                texts.append(value)
+                size += len(value)
+
+        def gap() -> None:
+            nonlocal size
+            texts.append("\n")
+            size += 1
+
+        for m in _PIECE.finditer(source):
+            text(source[at:m.start()], at, m.start(), False)
+            at = m.end()
+            if m["raw"]:
+                self.tags.append((m.start(), m.end(), "code"))
+                gap()
+            elif m["tag"]:
+                self.tags.append((m.start(), m.end(), "tag"))
+                name = m["tag"].lower()
+                if name in ("a", "h1", "title"):
+                    if m[0][1] != "/":
+                        opened[name] = size
+                    elif name in opened:
+                        self.titles.append((opened.pop(name), size))
+                if m["tag"].lower() in _BREAK:
+                    gap()
+                elif texts and texts[-1][-1:].islower() and source[at:at + 1].isupper():
+                    gap()  # <span>Berlin</span><span>Full time</span> are two words
+            elif m[0][0] == "&":
+                text(_entity(m[0]), m.start(), m.end(), True)
+            elif m[0].startswith("<!--"):
+                self.tags.append((m.start(), m.end(), "comment"))
+        text(source[at:], at, len(source), False)
+        self.text = "".join(texts).replace("\xa0", " ").replace("\u200b", " ").replace("\u00ad", " ")
+        self.size = size
+
+    def in_title(self, s: Span) -> bool:
+        """A name inside a longer link or heading is part of a job title: 'Joan Doe Fellowship 2027'."""
+        for a, b in self.titles:
+            if a <= s.start and s.end <= b:
+                rest = self.text[a:s.start] + " " + self.text[s.end:b]
+                return len(re.findall(r"[^\W\d_]{3,}", rest)) >= 2 and not pii.before_role(self.text, s.end)
+        return False
+
+    def edits(self, spans: list[Span]) -> Iterator[tuple[int, int, str]]:
+        """Source ranges to replace. Tags inside a removed piece stay where they are."""
+        i = 0
+        for s in pii.tidy(spans):
+            while i < len(self.parts) and self._end(i) <= s.start:
+                i += 1
+            mark, k = s.mark, i
+            while k < len(self.parts) and self.parts[k][0] < s.end:
+                pos, a, b, entity = self.parts[k]
+                if entity:
+                    yield a, b, mark
+                else:
+                    yield a + max(0, s.start - pos), a + min(b - a, s.end - pos), mark
+                mark = ""
+                k += 1
+
+    def _end(self, i: int) -> int:
+        pos, a, b, entity = self.parts[i]
+        return pos + (len(_entity(self.source[a:b])) if entity else b - a)
+
+
+def _apply(source: str, edits: list[tuple[int, int, str]]) -> str:
+    out, at = [], 0
+    for a, b, new in sorted(edits):
+        if a < at:
+            continue
+        out += [source[at:a], new]
+        at = b
+    return "".join([*out, source[at:]])
+
+
+def _name_slug(names: frozenset[str]) -> re.Pattern[str] | None:
+    """jane-doe, jane_doe, Jane%20Doe: file names of portraits."""
+    full = [n.split(" ") for n in names if " " in n]
+    if not full:
+        return None
+    return re.compile("|".join(r"(?:[-_ .+]|%20)?".join(re.escape(w) for w in n) for n in sorted(full)), re.I)
+
+
+def _clean_url(url: str, slug: re.Pattern[str] | None) -> str:
+    if _CONTACT_HREF.match(html.unescape(url)[:300]):
+        # The subject of a mail link often names the job and its place, and some parsers read it.
+        subject = re.search(r"[?&;](subject=[^&]*)", url, re.I) if re.match(r"\s*mailto", url, re.I) else None
+        return "mailto:?" + _clean_url(subject[1], slug) if subject else ""
+    if pii.PERSON_LINK.match(url.strip()):
+        return ""
+    if "@" in url or "%40" in url.lower():
+        url = re.sub(r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?![\w./@-])", "removed", url, flags=re.I)
+    return slug.sub("removed", url) if slug else url
+
+
+def _is_person(value: str) -> bool:
+    """A short text that is nothing but a first name and a surname."""
+    m = pii.CANDIDATE.fullmatch(value, _PORTRAIT.match(value).end())  # type: ignore[union-attr]
+    if not m or not 2 <= len(m[0].split()) <= 4:
+        return False
+    words = m[0].split()
+    return pii._is_first(words[0])[1] and pii._surname_ok(words[-1], True) and m[0].casefold() not in pii._known_names()
+
+
+def _clean_tag(tag: str, doc: Doc) -> str:
+    names = frozenset(doc.names)
+    if not names and not _TAG_HINT.search(tag):
+        return tag
+    slug = _name_slug(names)
+
+    def fix(m: re.Match[str]) -> str:
+        name = m["name"].lower()
+        group = "dq" if m["dq"] is not None else "sq" if m["sq"] is not None else "un"
+        raw = m[group]
+        if not raw:
+            return m[0]
+        new = raw
+        if name in _URL_ATTR:
+            new = _clean_url(raw, slug if name != "href" else None)
+        elif "cfemail" in name:
+            new = ""
+        elif name in ("class", "id", "style", "d", "datetime", "integrity", "nonce") or name.endswith("id"):
+            return m[0]
+        else:
+            value = html.unescape(raw)
+            changed = value
+            if value[:1] in "{[" and len(value) > 10:
+                changed = clean_json(value, doc) or pii.scrub_short(value)
+            elif re.match(r"https?://\S+$", value):
+                changed = _clean_url(value, slug)
+            elif name in _TEXT_ATTR or name.startswith("data-") or "@" in value:
+                if "<" in value and ">" in value:
+                    changed = clean_html(value, doc)
+                elif name in ("alt", "title", "aria-label") and _is_person(value.strip()):
+                    changed = NAME_MARK
+                elif len(value) > 80 or "@" in value:
+                    changed = pii.replace(value, [*doc.spans(value), *doc.more(value)])
+                elif not re.fullmatch(r"[\d.,:-]+", value) or value[0] == "0":
+                    changed = pii.replace(value, [*pii.strict_spans(value), *doc.more(value)])
+            if changed != value:
+                new = html.escape(changed, quote=True)
+        if new == raw:
+            return m[0]
+        q = {"dq": '"', "sq": "'", "un": '"'}[group]
+        return f"{m['name']}{m['eq']}{q}{new}{q}"
+
+    head = re.match(r"</?[\w:!?-]+", tag)
+    cut = head.end() if head else 0
+    return tag[:cut] + _ATTR.sub(fix, tag[cut:])
+
+
+def clean_html(source: str, doc: Doc | None = None) -> str:
+    """Text between tags, attributes, scripts and comments of an HTML page or fragment."""
+    doc = doc or Doc()
+    view = _View(source)
+    spans = doc.spans(view.text)
+    spans += doc.more(view.text)  # names known from other pieces
+    if not doc.first_alone:  # a whole page
+        spans = [s for s in spans if s.mark != NAME_MARK or not view.in_title(s)]
+    edits = list(view.edits(spans))
+    for a, b, kind in view.tags:
+        old = source[a:b]
+        if kind == "tag":
+            new = _clean_tag(old, doc)
+        elif kind == "comment":
+            new = "<!--" + pii.replace(old[4:-3], [*doc.spans(old[4:-3]), *doc.more(old[4:-3])]) + "-->" if len(old) > 12 else old
+        else:
+            m = _PIECE.match(old)
+            if not m or m["raw"].lower() == "style":
+                continue
+            start = m.start("code")
+            new = _clean_tag(old[:start], doc) + _clean_code(old[start:m.end("code")], doc) + old[m.end("code"):]
+        if new != old:
+            edits.append((a, b, new))
+    return _apply(source, edits) if edits else source
+
+
+# ---- scripts --------------------------------------------------------------------------------------------
+
+_ASSIGN = re.compile(r"(?:[\w$\])]\s*=|\(|,)\s*(?=[{\[]\s*[\"{\[])")
+_JS_CONTACT = re.compile(
+    r"(\\*[\"'])((?:[\w-]*(?:e-?mail(?:address)?|phone(?:number)?|telephone|mobile)|tel|fax|recruiter(?:name)?|contactname|"
+    r"contactperson|hiringmanager|firstname|lastname)\1\s*:\s*)(?:(\\*[\"'])(?!\3)(.{1,200}?)\3|\+?\d{6,15}\b)", re.I | re.S)
+_JS_MAIL = re.compile(r"(?<![\w.+-])[\w.+-]+(?:@|\\u0040|%40|\\x40)[\w-]+(?:\.[\w-]+)*\.[a-zA-Z]{2,}(?![\w/-])")
+
+
+def _clean_code(code: str, doc: Doc) -> str:
+    body = code.strip()
+    if body.startswith("<!--"):
+        body = body[4:].removesuffix("-->").strip()
+    if not body:
+        return code
+    if body[0] in "{[":
+        done = clean_json(body, doc)
+        if done is not None:
+            return code.replace(body, done, 1) if done != body else code
+    # Data assigned to a variable or passed to a function.
+    out, at = [], 0
+    decoder = json.JSONDecoder(object_pairs_hook=_Pairs, strict=False)
+    for m in _ASSIGN.finditer(code):
+        if m.end() < at:
+            continue
+        try:
+            data, end = decoder.raw_decode(code, m.end())
+        except (ValueError, RecursionError):
+            continue
+        if end - m.end() < 30:
+            continue
+        out += [_js_text(code[at:m.end()], doc), _rewrite(code[m.end():end], data, doc)]
+        at = end
+    out.append(_js_text(code[at:], doc))
+    return "".join(out)
+
+
+def _js_text(code: str, doc: Doc) -> str:
+    """Code that is not plain JSON, for example JSON inside a JavaScript string."""
+    if len(code) < 8:
+        return code
+
+    def value(m: re.Match[str]) -> str:
+        key, text = m[2].lower(), m[4]
+        if text is None:
+            return f"{m[1]}{m[2]}null"
+        if "mail" in key and not re.search(r"@|\\u0040|%40", text):
+            return m[0]
+        if re.search(r"phone|tel|mobile|fax", key) and sum(c.isdigit() for c in text) < 6:
+            return m[0]
+        if not re.search(r"mail|phone|tel|mobile|fax", key) and not re.match(pii._UP, text):
+            return m[0]
+        return f"{m[1]}{m[2]}{m[3]}{m[3]}"
+
+    code = _JS_CONTACT.sub(value, code)
+    code = _JS_MAIL.sub(EMAIL_MARK, code)
+    code = re.sub(r"((?:mailto|tel):)[^\"'\\<> ]+", r"\1", code)
+    code = pii.PERSON_LINK.sub("", code) if re.search(r"linkedin\.com/in/|xing\.com/|calendly|wa\.me", code) else code
+    spans = [Span(m.start(), m.end(), PHONE_MARK) for m in pii.INTL.finditer(code)
+             if code[m.start()] in "+(" and pii._is_phone(code, m.start(), m.end(), 8, 15)] if "+" in code else []
+    return pii.replace(code, [*spans, *doc.more(code)])
+
+
+# ---- JSON -------------------------------------------------------------------------------------------------
+
+class _Pairs(list[tuple[str, Any]]):
+    """A JSON object as its pairs in order, so that the n-th string of the text is the n-th string here."""
+
+
+_LITERAL = re.compile(r'"(?:[^"\\]++|\\.)*+"', re.S)
+_KEY_MAIL = re.compile(r"(?:.*e?mail(?:s|address)?|mail(?:to|box)?)$")
+_KEY_PHONE = re.compile(r"(?:.*(?:phone|telephone|mobile|whatsapp|telefon\w*|fax)(?:s|number|nr|no)?|tel|gsm|handy|cell)$")
+_KEY_PERSON = re.compile(
+    r"(?:(?:primary|main|hr|job|your|the)?(?:recruiter|recruitingcontact|hiringmanager|contactperson|contactname|contactpoint|"
+    r"applicationcontact|contactinfo\w*|contactdetails|ansprechpartner\w*|ansprechperson\w*|kontaktperson\w*|kontakt|sourcer|"
+    r"coordinator|jobowner|postedby|contacts?|consultant|talentpartner|hrbp|hrmanager|reportsto)s?(?:fullname|name|user)?|"
+    r"firstname|lastname|givenname|familyname|surname|fullname|vorname|nachname|authorname|displayname)$")
+_KEY_TITLE = re.compile(r"(?:title|name|headline|text|label|jobtitle|position|department|team|location|city|region|state|country|"
+                        r"street\w*|address\w*|office|category|slug|company\w*|keywords?)$")
+_KEY_TEXT = re.compile(r"desc|text|content|body|plain|note|additional|opening|summary|value|about|html|intro")
+_KEY_SKIP = re.compile(r"(?:.*(?:id|uuid|guid|date|time|at|code|hash|token|key|version|currency|color|type|locale|lang\w*|shortcode|"
+                       r"postalcode|zip|latitude|longitude|lat|lng|interval|unit))$")
+_KEY_URL = re.compile(r"(?:.*(?:url|link|href|src|uri|path|image|logo|guid|sameas))$")
+_ROLE_LABEL = re.compile(r"\b(?:recruiter|sourcer|hiring manager|contact|coordinator|hrbp|talent partner|posting owner|"
+                         r"ansprech\w+|kontakt\w*|contactpersoon|interviewer|reports? to|vestigingsmanager|manager name)\b", re.I)
+
+
+def _norm_key(key: str) -> str:
+    return re.sub(r"[^a-z]", "", key.lower())
+
+
+def _strings(node: Any, key: str = "", person: bool = False, group: int = 0,
+             seen: list[int] | None = None) -> Iterator[tuple[str, str, bool, int]]:
+    """Every string in document order: (text, key, belongs to a person, number of the advert).
+    Keys are yielded too, with the key '\\0', because they are strings of the text as well."""
+    seen = seen if seen is not None else [0]
+    if isinstance(node, _Pairs):
+        plain = {_norm_key(k): v for k, v in node}
+        own = person or ("userid" in plain and "email" in plain) or plain.get("type") == "Person" or (
+            "firstname" in plain and "lastname" in plain)
+        label = next((v for k, v in node if _norm_key(k) in ("name", "label", "title", "key") and isinstance(v, str)), "")
+        role = 0 < len(label) < 40 and ("value" in plain or "values" in plain) and bool(_ROLE_LABEL.search(label))
+        for k, v in node:
+            yield k, "\0", False, group
+            n = _norm_key(k)
+            mine = own or bool(_KEY_PERSON.match(n)) or (role and n in ("value", "values", "translations"))
+            if role and person is False and n in ("name", "label", "title", "key"):
+                mine = False
+            yield from _strings(v, n, mine, group, seen)
+    elif isinstance(node, list):
+        for item in node:
+            g = group
+            if group == 0 and isinstance(item, _Pairs):
+                seen[0] += 1
+                g = seen[0]
+            yield from _strings(item, key, person, g, seen)
+    elif isinstance(node, str):
+        yield node, key, person, group
+
+
+def _is_enum(text: str) -> bool:
+    return bool(re.fullmatch(r"[a-z_]+|[A-Z_]{2,}|https?://\S*|\d{1,5}|true|false|", text))
+
+
+def _new_string(text: str, key: str, person: bool, doc: Doc) -> Callable[[], str]:
+    """Look at the string now, build the clean version later, when all names of the advert are known."""
+    def same() -> str:
+        return text
+
+    if len(text) < 3 or key == "\0":
+        return same
+    if person and key not in ("type", "contacttype", "id", "context") and not _is_enum(text):
+        if pii.CANDIDATE.fullmatch(text.strip()) and " " in text.strip() and pii._is_first(text.split()[0])[0]:
+            doc.names.add(" ".join(text.split()))
+        return lambda: ""
+    if _KEY_MAIL.match(key) and "@" in text and len(text) < 200:
+        return lambda: ""
+    if _KEY_PHONE.match(key) and len(text) < 60 and sum(c.isdigit() for c in text) >= 6 and "://" not in text:
+        return lambda: ""
+    if key in ("mailboxemail",):
+        return lambda: ""
+    if re.match(r"(?:https?:)?//\S+$|(?:mailto|tel):", text):
+        return lambda: _clean_url(text, None if _KEY_URL.match(key) and "image" not in key else _name_slug(frozenset(doc.names)))
+    if text[0] in "{[" and text[-1] in "}]" and len(text) > 20:
+        inner = clean_json(text, doc)
+        if inner is not None:
+            return lambda: inner
+    markup = "<" in text and ">" in text
+    escaped = not markup and "&lt;" in text
+    if escaped:
+        plain = html.unescape(text)
+        cleaner = _html_later(plain, doc)
+        return lambda: text if (new := cleaner()) == plain else html.escape(new, quote=True)
+    if markup:
+        return _html_later(text, doc)
+    if _KEY_SKIP.match(key) and len(text) < 60 and "@" not in text:
+        return same
+    if len(text) < 80 or (_KEY_TITLE.match(key) and len(text) < 300):
+        return lambda: pii.replace(text, [*pii.strict_spans(text), *(doc.more(text) if _KEY_TEXT.search(key) and key != "text" else [])])
+    if "&" in text:  # plain text with entities
+        return _html_later(text, doc)
+    spans = doc.spans(text)
+    return lambda: pii.replace(text, [*spans, *doc.more(text)])
+
+
+def _html_later(text: str, doc: Doc) -> Callable[[], str]:
+    doc.spans(_View(text).text)  # learns the names; clean_html finds the cached answer again
+    return lambda: clean_html(text, doc)
+
+
+def _encode(new: str, old: str) -> str:
+    """A JSON string written in the style of the old one, so that it can stay inside a script."""
+    out = json.dumps(new, ensure_ascii=old.isascii())
+    if re.search(r"\\u003c", old, re.I) or "\\u0026" in old:
+        out = out.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    elif "<\\/" in old or "\\/" in old:
+        out = out.replace("/", "\\/")
+    return out
+
+
+def _rewrite(source: str, data: Any, parent: Doc | None) -> str:
+    docs: dict[int, Doc] = {0: Doc()}
+    if parent is not None:
+        docs[0].names |= parent.names
+    later: list[Callable[[], str] | None] = []
+    texts: list[str] = []
+    for text, key, person, group in _strings(data):
+        texts.append(text)
+        if key == "\0" or len(text) < 3:
+            later.append(None)
+            continue
+        doc = docs.setdefault(group, Doc())
+        later.append(_new_string(text, key, person, doc))
+    if parent is not None:
+        for d in docs.values():
+            parent.names |= d.names
+    i = -1
+
+    def fix(m: re.Match[str]) -> str:
+        nonlocal i
+        i += 1
+        build = later[i] if i < len(later) else None
+        if build is None:
+            return m[0]
+        new = build()
+        return m[0] if new == texts[i] else _encode(new, m[0])
+
+    out = _LITERAL.sub(fix, source)
+    if i + 1 != len(later):
+        raise ValueError(f"{i + 1} strings in the text, {len(later)} in the data")
+    return re.sub(r'("(?:\w*phone\w*|mobile|tel|fax)"\s*:\s*)\+?\d{6,15}(?=\s*[,}])', r"\1null", out, flags=re.I)
+
+
+def clean_json(source: str, doc: Doc | None = None) -> str | None:
+    """None if the text is not JSON."""
+    try:
+        data = json.loads(source, object_pairs_hook=_Pairs, strict=False)
+    except (ValueError, RecursionError):
+        return None
+    return _rewrite(source, data, doc)
+
+
+# ---- XML ---------------------------------------------------------------------------------------------------
+
+_LEAF = re.compile(r"<(?P<tag>[\w:.-]+)(?P<attr>\s[^<>]*)?>(?:(?P<a>\s*<!\[CDATA\[)(?P<cdata>.*?)(?P<b>\]\]>\s*)|(?P<text>[^<]+))</(?P=tag)>", re.S)
+_ITEM = re.compile(r"<(item|position|job|entry|offer|vacancy)\b[^>]*>.*?</\1>", re.S)
+
+
+def clean_xml(source: str) -> str:
+    out, at = [], 0
+    for m in _ITEM.finditer(source):
+        out += [_clean_leaves(source[at:m.start()]), _clean_leaves(m[0])]
+        at = m.end()
+    out.append(_clean_leaves(source[at:]))
+    return "".join(out)
+
+
+def _clean_leaves(source: str) -> str:
+    doc, later = Doc(), []
+    for m in _LEAF.finditer(source):
+        text = m["cdata"] if m["cdata"] is not None else html.unescape(m["text"])
+        key = _norm_key(m["tag"].rsplit(":", 1)[-1])
+        later.append((m, text, _new_string(text, key, bool(_KEY_PERSON.match(key)), doc)))
+    edits = []
+    for m, text, build in later:
+        new = build()
+        if new == text:
+            continue
+        if m["cdata"] is not None:
+            edits.append((m.start("cdata"), m.end("cdata"), new.replace("]]>", "]]&gt;")))
+        else:
+            edits.append((m.start("text"), m.end("text"), html.escape(new, quote=False)))
+    return _apply(source, edits) if edits else source
+
+
+# ---- bodies ------------------------------------------------------------------------------------------------
+
+def is_text(body: bytes) -> bool:
+    head = body[:4096]
+    if head.startswith(_MAGIC) or b"ftyp" in head[4:12]:
+        return False
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return True
+    return head.count(0) == 0 and sum(c < 9 or 13 < c < 32 and c != 27 for c in head) <= len(head) // 50
+
+
+def _decode(body: bytes) -> tuple[str, str, str]:
+    """(text, codec, error handler); encoding with the same two gives the same bytes back."""
+    if body[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        codec = "utf-16-le" if body[:2] == b"\xff\xfe" else "utf-16-be"
+        return body.decode(codec, "surrogatepass"), codec, "surrogatepass"
+    try:
+        return body.decode("utf-8"), "utf-8", "strict"
+    except UnicodeDecodeError:
+        pass
+    m = re.search(rb"(?:charset|encoding)\s*=\s*[\"']?([\w-]+)", body[:4096])
+    if m and m[1].lower() not in (b"utf-8", b"utf8"):
+        try:
+            text = body.decode(m[1].decode())
+            if text.encode(m[1].decode()) == body:
+                return text, m[1].decode(), "xmlcharrefreplace"
+        except (LookupError, UnicodeError):
+            pass
+    return body.decode("utf-8", "surrogateescape"), "utf-8", "surrogateescape"
+
+
+def clean_body(body: bytes) -> bytes:
+    """The same body without contact data. Raises NotText for anything that is not text."""
+    if not body.strip():
+        return body
+    if not is_text(body):
+        raise NotText("not a text response")
+    text, codec, errors = _decode(body)
+    start = text[:3000].lstrip("\ufeff \t\r\n")
+    out: str | None = None
+    if start[:1] in ("{", "["):
+        bom = text[: len(text) - len(text.lstrip("\ufeff"))]
+        out = clean_json(text[len(bom):])
+        out = None if out is None else bom + out
+    elif re.match(r"<\?xml|<rss|<feed|<workzag", start, re.I) and "<html" not in start.lower():
+        out = clean_xml(text)
+    if out is None:
+        out = clean_html(text, Doc(page=True))
+    return body if out == text else out.encode(codec, errors)
+
+
+__all__ = ["VERSION", "Doc", "NotText", "clean_body", "clean_html", "clean_json", "clean_xml", "is_text"]

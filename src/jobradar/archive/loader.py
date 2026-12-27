@@ -348,7 +348,7 @@ class Loader:
         if error is None:
             try:
                 record = await asyncio.to_thread(read_record, data)
-                sha = await asyncio.to_thread(rawstore.save, record.body)
+                sha = await rawstore.save_async(record.body)
             except (ValueError, gzip.BadGzipFile, AttributeError) as e:
                 error = f"bad record: {e}"[:300]
         self.errors_in_a_row = self.errors_in_a_row + 1 if status != 206 else 0

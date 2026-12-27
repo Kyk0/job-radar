@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
@@ -24,6 +25,12 @@ class RobotsUnreachable(Exception):
 
 def usable(status: int | None) -> bool:
     return status is not None and status < 500 and status != 429
+
+
+def only_rules(body: str) -> str:
+    """The lines a crawler reads. Comments go, because they often hold a name and an address."""
+    lines = (line.split("#", 1)[0].strip() for line in body.splitlines())
+    return "\n".join(line for line in lines if re.match(r"[A-Za-z][A-Za-z -]{2,24}:", line) and "@" not in line)
 
 
 class Robots:
@@ -56,7 +63,7 @@ class Robots:
                 "INSERT INTO robots(host, fetched_at, http_status, body, crawl_delay) "
                 "VALUES ($1, now(), $2, $3, $4) ON CONFLICT (host) DO UPDATE SET "
                 "fetched_at=now(), http_status=$2, body=$3, crawl_delay=$4",
-                host, status, body, rules.crawl_delay(settings.user_agent),
+                host, status, only_rules(body), rules.crawl_delay(settings.user_agent),
             )
         else:
             status, body = row["http_status"], row["body"] or ""

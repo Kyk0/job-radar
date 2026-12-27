@@ -258,7 +258,10 @@ class SiteClient:
 
     async def _save(self, p: Page, purpose: str, elapsed: int, tries: int) -> Page:
         if p.ok:
-            p.sha = await asyncio.to_thread(rawstore.save, p.body)
+            try:
+                p.sha = await rawstore.save_async(p.body)
+            except rawstore.NotText as e:
+                p.body, p.error = b"", str(e)
         meta: dict[str, Any] = {"sha": p.sha, "final_url": p.final_url}
         if p.js:
             meta |= {"js": True, "hosts": p.hosts}

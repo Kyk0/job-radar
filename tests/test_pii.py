@@ -1,0 +1,149 @@
+"""Contact data in texts and raw responses. Every name, address and number here is invented."""
+
+# ruff: noqa: E501
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import UTC, datetime
+
+import pytest
+
+from jobradar import pii, pii_body, rawstore
+from jobradar.crawler.robots import only_rules
+from jobradar.parsers.base import ParseContext
+from jobradar.parsers.platforms import greenhouse, teamtailor
+from jobradar.pipeline.normalize import to_row
+
+SECRET = re.compile(r"Doe|Muster|Jane|Erika|example\.(?:com|org)|555|612|1234", re.I)
+
+
+@pytest.mark.parametrize("text", [
+    "Any questions? Contact our recruiter, Jane Doe.",
+    "Dein Kontakt\nErika Mustermann\nHuman Resources\n+49 30 1234 555",
+    "Bei Fragen hilft dir Frau Mustermann gerne weiter: 030 / 1234555",
+    "Neem contact op met Jane van der Doe (teamleider) via 06 - 12 34 55 51.",
+    "Pour plus d'informations, contactez Jane Doe : jane.doe@example.com",
+    "Har du frågor? Kontakta Jane Doe, rekryterande chef, 070-123 45 55",
+    "Har du spørgsmål, så ring til Jane Doe på 12 34 55 51",
+    "Lisätietoja antaa Jane Doe, puh. 040 123 4555",
+    "Para más información escribe a Jane Doe, jane.doe@example.com",
+    "Per informazioni: Jane Doe, tel. 02 1234 5551",
+    "Osoba kontaktowa: Jane Doe, tel. 612 345 551",
+    "Kontaktinis asmuo Jane Doe, tel. 8 612 34555",
+    "Kontaktpersona: Jane Doe, tālr. 21234555",
+    "Kontaktisik Jane Doe, tel 512 3455",
+    "Kontaktní osoba: Jane Doe, 612 345 551, jane.doe@example.com",
+    "Best regards,\nJane Doe\nTalent Partner",
+    "Apply: https://www.linkedin.com/in/jane-doe-1234/ or jane.doe [at] example [dot] com",
+    "You will report to Jane Doe, our VP of Sales.",
+])
+def test_contacts_in_many_languages(text: str) -> None:
+    assert not SECRET.search(pii.scrub(text)), pii.scrub(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Contact Center Agent wanted. You contact customers of Royal Bank by phone and email.",
+    "Our recruiter will call you. Hiring Manager interview, then Technical Interview.",
+    "Offices in San Francisco, New York and Santa Clara. Questions? Use the form.",
+    "Marie-Curie-Straße 12, 80331 München. Kontakt über das Formular.",
+    "Ref 2026-123456, 45 000 - 60 000 EUR, from 01.02.2027 to 31.03.2028, shift 0900-1730",
+    "Questions about id 08837152-1644-46e4-93fd-2dcc5f129f34? See https://example.net/jobs/0612345678",
+    "All emails come from @example.net addresses.",
+])
+def test_ordinary_text_stays(text: str) -> None:
+    assert pii.scrub(text) == text
+
+
+def test_name_is_removed_everywhere_once_known() -> None:
+    out = pii.scrub("Jane Doe leads the team.\n" + "We build pipelines. " * 40 + "\nContact: Jane Doe. Jane answers fast.")
+    assert "Jane" not in out and "Doe" not in out and out.count("[name removed]") == 3
+
+
+def test_titles_keep_their_words() -> None:
+    assert pii.scrub_short("Contact Center Manager - Jordan") == "Contact Center Manager - Jordan"
+    assert pii.scrub_short("Recruiter (jane@example.com)") == "Recruiter ([email removed])"
+
+
+def test_json_keeps_its_form_and_loses_contacts() -> None:
+    job = {
+        "id": 4123456789, "absolute_url": "https://x.test/jobs/4123456789", "title": "Contact Center Agent",
+        "updated_at": "2026-12-01T10:00:00-05:00", "location": {"name": "Berlin"},
+        "content": "&lt;p&gt;Questions? Contact &lt;b&gt;Jane Doe&lt;/b&gt; at "
+                   "&lt;a href=&quot;mailto:jane.doe@example.com&quot;&gt;jane.doe@example.com&lt;/a&gt; &amp;amp; apply&lt;/p&gt;",
+        "metadata": [{"id": 1, "name": "Recruiter", "value": {"user_id": 5, "name": "Jane Doe", "email": "j@example.com"},
+                      "value_type": "user"}, {"id": 2, "name": "Hiring Manager", "value": "Jane Doe"},
+                     {"id": 3, "name": "Team", "value": "Data"}]}
+    body = json.dumps({"jobs": [job], "meta": {"total": 1}}, separators=(",", ":")).encode()
+    clean = pii_body.clean_body(body)
+    assert not re.search(rb"Jane|Doe|example\.com", clean)
+    assert b'"value":"Data"' in clean and b'","title":"Contact Center Agent"' in clean
+    ctx = ParseContext("https://x.test", "feed", "x", datetime(
+        2026, 12, 2, tzinfo=UTC))
+    before, after = greenhouse(body, ctx).jobs[0], greenhouse(clean, ctx).jobs[0]
+    assert to_row(before, ctx.captured_at) == to_row(after, ctx.captured_at)
+    assert pii_body.clean_body(clean) == clean
+
+
+def test_html_page() -> None:
+    page = """<html><head><title>Fitter</title><script type="application/ld+json">
+    {"@type":"JobPosting","title":"Fitter","description":"<p>Ask <b>Jane<\\/b> Doe, jane@example.com<\\/p>",
+     "hiringOrganization":{"@type":"Organization","name":"Acme","telephone":"+49 30 1234555"},
+     "applicationContact":{"@type":"ContactPoint","name":"Jane Doe","email":"jane@example.com"}}</script></head>
+    <body><h1>Fitter</h1><p>Kontakt</p><img src="/team/jane-doe.jpg" alt="Jane Doe"><p>Jane <b>Doe</b></p>
+    <a href="tel:+49301234555">+49 30 <span>1234</span>555</a> <a href="/jobs/123">More</a>
+    <a href="mailto:jane@example.com?subject=Fitter%20Berlin">jane&#64;example.com</a>
+    <span data-cfemail="a1b2c3">x</span><script>window.X = {"recruiterName":"Jane Doe","n":[1, 2],"t":"Fitter in Berlin"};
+    call('{\\"email\\":\\"jane@example.com\\"}')</script></body></html>"""
+    out = pii_body.clean_body(page.encode()).decode()
+    assert not re.search(r"Jane|Doe|example\.com|1234|a1b2c3", out, re.I), out
+    for kept in ('href="/jobs/123"', "<h1>Fitter</h1>", '"n":[1, 2],"t":"Fitter in Berlin"', '"name":"Acme"',
+                 "mailto:?subject=Fitter%20Berlin"):
+        assert kept in out
+    data = re.search(r'ld\+json">(.*?)</script>', out, re.S)
+    assert data and json.loads(data[1])["title"] == "Fitter"
+
+
+def test_rss_feed() -> None:
+    feed = ("<?xml version='1.0'?><rss><channel><title>Acme</title><item><title>Cook</title>"
+            "<link>https://x.test/jobs/123456-cook</link><pubDate>Tue, 01 Dec 2026 10:00:00 +0100</pubDate>"
+            "<description>&lt;p&gt;Kontakta Jane Doe p&#229; 070-123 45 55&lt;/p&gt;</description></item></channel></rss>")
+    clean = pii_body.clean_body(feed.encode())
+    assert b"Doe" not in clean and b"070" not in clean
+    ctx = ParseContext("https://x.test/jobs.rss", "feed", "x", datetime(
+        2026, 12, 2, tzinfo=UTC))
+    a, b = teamtailor(feed.encode(), ctx).jobs[0], teamtailor(clean, ctx).jobs[0]
+    assert (a.external_id, a.url, a.title, a.published_at) == (b.external_id, b.url, b.title, b.published_at)
+
+
+@pytest.mark.parametrize("codec", ["utf-8", "windows-1257", "utf-16"])
+def test_other_encodings(codec: str) -> None:
+    page = f'<html><meta charset="{codec}"><p>Kontaktpersona: Jane Doe, tālr. 21234555 šodien</p></html>'
+    clean = pii_body.clean_body(page.encode(codec))
+    assert "šodien" in clean.decode(codec) and "Doe" not in clean.decode(codec)
+
+
+def test_only_text_is_stored() -> None:
+    for body in (b"%PDF-1.7 ...", b"\x89PNG\r\n", b"PK\x03\x04abc", bytes(range(256)) * 9):
+        with pytest.raises(rawstore.NotText):
+            rawstore.save(body)
+
+
+async def test_store_never_sees_contacts() -> None:
+    body = ("<p>" + "We build pipelines. " * 200 + "Contact Jane Doe, jane@example.com</p>").encode()
+    sha = await rawstore.save_async(body)
+    assert sha == rawstore.save(body)
+    assert b"Doe" not in rawstore.load(sha) and b"example.com" not in rawstore.load(sha)
+
+
+def test_hostile_input_takes_no_time() -> None:
+    start = time.monotonic()
+    for piece in ("<a href=\"", "+1 2 3 4 5 6 ", "a.", "Jane ", "@", "contact ", "&lt;", "0 1 ", "<!--", "{\"a\":[", "van der "):
+        pii_body.clean_body((piece * (40_000 // len(piece))).encode())
+    assert time.monotonic() - start < 60
+
+
+def test_robots_comments_are_dropped() -> None:
+    text = "# Jane Doe, jane@example.com\nUser-agent: *  # hi\nDisallow: /private\n<p>no</p>\nSitemap: https://x.test/s.xml"
+    assert only_rules(text) == "User-agent: *\nDisallow: /private\nSitemap: https://x.test/s.xml"

@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 4  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 5  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):
@@ -503,19 +503,38 @@ def _encode(new: str, old: str) -> str:
     return out
 
 
+_NOT_PERSON_KEY = re.compile(r"\0|.*(?:title|company|organi[sz]ation|location|city|region|street|address|department|team|category|office|url)")
+
+
+def _person_beside_contact(strings: list[tuple[str, str, bool, int]], later: list[Callable[[], str] | None],
+                           docs: dict[int, Doc]) -> None:
+    """A value that is only a full name, next to a value that is only an email or a phone number."""
+    values = [(i, t, k, g) for i, (t, k, _, g) in enumerate(strings) if k != "\0" and t]
+    contact = {n for n, (_, t, _, _) in enumerate(values)
+               if len(t) < 60 and any(c in t for c in "@0123456789") and any(
+                   s.end - s.start >= 0.7 * len(t.strip()) for s in pii.strict_spans(t))}
+    for n in contact:
+        for i, t, k, g in values[max(0, n - 3):n + 3]:
+            if len(t) < 50 and not _NOT_PERSON_KEY.match(k) and _is_person(t.strip()):
+                docs[g].names.add(" ".join(t.split()))
+                later[i] = lambda: ""
+
+
 def _rewrite(source: str, data: Any, parent: Doc | None) -> str:
     docs: dict[int, Doc] = {0: Doc()}
     if parent is not None:
         docs[0].names |= parent.names
     later: list[Callable[[], str] | None] = []
     texts: list[str] = []
-    for text, key, person, group in _strings(data):
+    source_strings = list(_strings(data))
+    for text, key, person, group in source_strings:
         texts.append(text)
         if len(text) < 3 or (key == "\0" and "@" not in text):
             later.append(None)
             continue
         doc = docs.setdefault(group, Doc())
         later.append(_new_string(text, key, person, doc))
+    _person_beside_contact(source_strings, later, docs)
     if parent is not None:
         for d in docs.values():
             parent.names |= d.names

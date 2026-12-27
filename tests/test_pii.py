@@ -158,6 +158,15 @@ def test_robots_comments_are_dropped() -> None:
     ("Meet the Talent team, Rachel U. first", ["Rachel"]),
     ("Wir bauen Software.\nVielen Dank\nIsabel Musterfrau", ["Isabel", "Musterfrau"]),
     ("Work directly with Abigail Exampleton, Head of Global Revenue, on plans", ["Abigail", "Exampleton"]),
+    ("Je rapporteert aan Roel, onze CISO, die je de ruimte geeft", ["Roel"]),
+    ("Du berichtest direkt an Thomas, unseren CTO", ["Thomas"]),
+    ("Reporting: directly to Thibaud, Co-CEO, as part of the team", ["Thibaud"]),
+    ("Schrijf een motivatie en stuur deze naar Remco. Heb je nog vragen?", ["Remco"]),
+    ("Liever even iemand spreken? Simon helpt je graag.", ["Simon"]),
+    ("We look forward to meeting you soon!\nBest, Anabel\nPeople Team", ["Anabel"]),
+    ("Herr Dr. Gunther Mustermann\nZentraler Leiter EDV", ["Gunther", "Mustermann"]),
+    ("Reporting to our VP of Marketing, Mike you will work alongside others", ["Mike"]),
+    ("Du arbeitest eng mit unserer Kaufmännischen Leiterin Anabel und unserem Geschäftsführer Malte", ["Anabel", "Malte"]),
     ("Anabel freut sich auf deine Nachricht", ["Anabel"]),
     ("Zögere bitte nicht, Ricardo zu kontaktieren!", ["Ricardo"]),
     ("Du arbeitest eng mit Konrad (Head of Growth) zusammen", ["Konrad"]),
@@ -248,3 +257,15 @@ def test_files_with_an_at_sign_stay(markup: str) -> None:
 
 def test_addresses_used_as_keys() -> None:
     assert pii_body.clean_json('{"jobs@firma.de": "orders", "@type": "x"}') == '{"removed": "orders", "@type": "x"}'
+
+
+def test_full_name_beside_a_phone_number_in_json() -> None:
+    done = json.loads(pii_body.clean_json('[{"id": 4}, "Sabine Mustermann", "+49 30 1234567", "a@firma.de", "Thomas Musterfrau"]') or "")
+    assert done == [{"id": 4}, "", "[phone removed]", "[email removed]", ""]
+    keep = '{"title": "Erika Mustermann Fellow", "location": "San Francisco", "phone": ""}'
+    assert pii_body.clean_json(keep) == keep
+
+
+def test_places_after_the_same_words_stay() -> None:
+    text = "You report to our VP of Marketing, Austin office. Send resumes to Osmo employees. Send samples to Paris. Our Sales Manager Dallas role is open."
+    assert pii.scrub(text) == text

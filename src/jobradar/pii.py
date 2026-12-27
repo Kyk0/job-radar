@@ -377,12 +377,27 @@ _PERSON_AFTER = re.compile(
     r"[ \t]*(?:\((?:she|he|they|sie|er|zij|hij|elle|il|ella)\b|"
     r"(?:from|in|aus|von|vom|z|ze|från|fra|van|uit|de|du|del|della|dal) (?:(?:our|the|unser\w*|dem|der|ons|onze|het|notre|la|nostro|nuestro|"
     r"vårt|vores|vårt) )?(?:people|hr|human resources|talent|recruit\w*|recrut\w*|rekrut\w*|personal\w*)\b|"
+    r"(?:helpt|hilft|vertelt|beantwortet|beantwoordt) (?:je|jou|u|dir|ihnen|dich|deine|ihre|al|graag|gern)\b|"
     r"(?:zu |gerne |direkt )?(?:kontaktieren|anrufen|anschreiben)\b|(?:freut|freuen) sich (?:auf|über)\b|(?:will|wird|zal) (?:contact|reach out|be in touch|call you|sich|contact)\b)", re.I)
 # "Joan (Head of Growth)": written out as a role, so the word before it is a person and not a product.
 _ROLE_IN_BRACKETS = re.compile(
     r" ?\((?:our |the |your |unser\w* |dein\w* )?(?:head of|director|direct(?:eur|rice)|team ?lead\w*|vp|chief|c[etpofm]o\b|co-?founder|founder|"
     r"gründer\w*|geschäftsführ\w*|people|talent|recruit\w*|hr\b|\w+ manager|\w+leit\w+|leit(?:er|ung)\w*)", re.I)
-_FORMAL = re.compile(r"(?:Frau|Herrn?|Mrs?\.?|Ms\.?|Mme|Madame|Monsieur|Dhr\.|dhr\.|Mevr\.|mevr\.|mevrouw|Sig\.(?:ra)?|Pani|Pan|Paní)\s+$")
+_FORMAL = re.compile(r"(?:Frau|Herrn?|Mrs?\.?|Ms\.?|Mme|Madame|Monsieur|Dhr\.|dhr\.|Mevr\.|mevr\.|mevrouw|Sig\.(?:ra)?|Pani|Pan|Paní)\s+(?:(?:Dr|Prof|Mag|Ing|med|jur)\.\s*|Dipl\.-\w+\.?\s*){0,3}$")
+
+
+# Words right before a first name that make it a contact or a manager: "send it to", "Best,", "our VP of Marketing,".
+_TELLS = re.compile(
+    r"(?:\b(?i:stuur|mail|bel|app|send|schick\w*|sende\w*|richte\w*|envoie\w*|envoy\w*|adresse[rz]\w*|skicka\w*|envía\w*|enviar?|invia\w*)\b[^.!?\n]{0,40}\s"
+    r"(?:naar|to|an|à|till|til|a)\s"
+    r"|(?:^|\n)[ \t]*(?i:(?:kind |best |warm |many )?(?:best|cheers|regards|thanks|groet\w*|groeten|grüße|gruß|cordialement|mvh|hälsningar|saludos|saluti)),?\s+"
+    r"|\b(?i:our|unser\w*|notre|onze|nuestr[oa]|nostr[oa]|vores|vår)\s(?:[\w&/-]+\s){0,3}?(?:(?:Co-)?C[A-Z]{1,3}O|(?:VP|Head|Director)(?:\s(?:of\s)?[\w&]+){0,3}|"
+    r"\w*[Ll]eiter(?:in)?|Geschäftsführer(?:in)?|(?:[A-Z][\w&]+\s){0,3}(?:Manager|Lead|Director)(?:in)?|[Rr]ecruiter(?:in)?|[Ff]ounder)[,:]?\s)$")
+_GOES_ON = re.compile(r" (?!(?:and|und|en|et|y|e|och|og|via|at|per|you|or|oder|of|sowie|who|die|der)\b)[^\W\d_]")  # "to Acme employees"
+# "You report to Jane, our CTO", in the languages of the data
+_REPORTS_TO = re.compile(r"\b(?:report\w*|rapport\w*|reporta\w*|riport\w*|berichte\w*|raport\w*|unterstell\w*)\b[^.!?\n]*\s$", re.I)
+_OUR = re.compile(r",\s(?:(?:our|the|unser\w*|notre|onze|de|nuestr[oa]|nostr[oa]|il|la|nosso|nossa|vår\w*|vores|nasz\w*)\s)?"
+                  r"(?:[\w&-]+\s){0,3}?(?:(?:Co-)?C[A-Z]{1,3}O|Head|VP|Director\w*|Direktor\w*|Lead|Leiter\w*|Manager\w*|Founder|Gründer\w*|Chief)\b")
 
 
 class _Finder:
@@ -566,7 +581,9 @@ class _Finder:
             for i, (start, end, word) in enumerate(toks):
                 if not word[0].isupper() or not _is_first(word)[1] or word.isupper():
                     continue
-                told = _ROLE_IN_BRACKETS.match(self.text, end) or _PERSON_AFTER.match(self.text, end)
+                told = _ROLE_IN_BRACKETS.match(self.text, end) or _PERSON_AFTER.match(self.text, end) or (
+                    not _GOES_ON.match(self.text, end) and _TELLS.search(self.text, max(0, start - 80), start)) or (
+                    _OUR.match(self.text, end) and _REPORTS_TO.search(self.text, max(0, start - 60), start))
                 if told and i == len(toks) - 1 and not self.company(start, end):
                     self.add(start, end)
                 if not 2 <= len(toks) - i <= 4 or not all(

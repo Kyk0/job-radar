@@ -54,7 +54,8 @@ Docker is not used. The unit files expect the project in `~/job-radar`.
 ```sh
 uv sync                                  # environment
 cp .env.example .env                     # then set a password and your repository link
-/usr/lib/postgresql/16/bin/initdb -D var/pg -U jobradar -A scram-sha-256 -W
+mkdir -p var/run                         # the database socket lives here
+/usr/lib/postgresql/16/bin/initdb -D var/pg -U jobradar -A scram-sha-256 -W   # type the password from .env
 printf "port=54329\nlisten_addresses='127.0.0.1'\nunix_socket_directories='$PWD/var/run'\n" >> var/pg/postgresql.conf
 systemctl --user enable --now $PWD/deploy/jobradar-postgres.service
 createdb -h 127.0.0.1 -p 54329 -U jobradar jobradar

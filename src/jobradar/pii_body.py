@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 3  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 4  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):
@@ -57,14 +57,16 @@ def _find(text: str, first_alone: bool) -> tuple[Span, ...]:
 
 _BREAK = frozenset("p div li ul ol br h1 h2 h3 h4 h5 h6 tr section td th dt dd dl article header footer nav aside main table "
                    "button option figure figcaption address blockquote hr form label title body head".split())
+# As in browsers, a quote opens a value only after "=". With <a rel=""index"> any other rule takes half the page for one tag.
+_INSIDE = r"(?:=\s*+\"[^\"]*+\"|=\s*+'[^']*+'|[^>])*+"
 _PIECE = re.compile(
     r"<!--.*?-->|<!\[CDATA\[|\]\]>"
-    r"|<(?P<raw>script|style)\b(?P<rawattr>(?:[^\"'>]++|\"[^\"]*+\"|'[^']*+')*+)>(?P<code>.*?)</(?P=raw)\s*>"
-    r"|</?(?P<tag>[a-zA-Z][\w:-]*)(?:[^\"'>]++|\"[^\"]*+\"|'[^']*+')*+>|</?[a-zA-Z!?][^>]*>"
+    r"|<(?P<raw>script|style)\b(?P<rawattr>" + _INSIDE + r")>(?P<code>.*?)</(?P=raw)\s*>"
+    r"|</?(?P<tag>[a-zA-Z][\w:-]*)" + _INSIDE + r">|</?[a-zA-Z!?][^>]*>"
     r"|&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});?",
     re.S | re.I)
 _ATTR = re.compile(r"(?P<name>[^\s\"'<>/=]+)(?P<eq>\s*=\s*)(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<un>[^\s\"'>]+))")
-_CONTACT_HREF = re.compile(r"\s*(?:mailto|tel|sms|callto|whatsapp|skype|viber|tg|facetime)(?::|%3a)|\s*javascript:.{0,40}mail"
+_CONTACT_HREF = re.compile(r"\s*(?:https?://)?(?:mailto|tel\.?|fax|sms|callto|whatsapp|skype|viber|tg|facetime)(?::|%3a)|\s*\+\d[\d\s()/.-]{6,}$|\s*javascript:.{0,40}mail"
                            r"|.*/cdn-cgi/l/email-protection", re.I)
 _URL_ATTR = frozenset("href src srcset action data-src data-srcset data-href poster cite formaction data-url".split())
 _TEXT_ATTR = frozenset("alt title aria-label placeholder content value summary data-title data-name data-author".split())
@@ -82,6 +84,11 @@ def _entity(raw: str) -> str:
     if raw[1] == "#" or raw.endswith(";") or raw[1:] in html5:
         return html.unescape(raw)
     return raw
+
+
+def _new_word(before: str, after: str) -> bool:
+    return (before.islower() and after.isupper()) or (before.isalnum() and after == "+") or (
+        before.isalpha() and after.isdigit()) or (before.isdigit() and after.isalpha())
 
 
 class _View:
@@ -128,7 +135,7 @@ class _View:
                     size += len(_LINK_HINT)
                 if name in _BREAK:
                     gap()
-                elif texts and texts[-1][-1:].islower() and source[at:at + 1].isupper():
+                elif texts and _new_word(texts[-1][-1:], "+" if source.startswith(("&#043;", "&#43;", "&plus;"), at) else source[at:at + 1]):
                     gap()  # <span>Berlin</span><span>Full time</span> are two words
             elif m[0][0] == "&":
                 text(_entity(m[0]), m.start(), m.end(), True)
@@ -185,6 +192,11 @@ def _name_slug(names: frozenset[str]) -> re.Pattern[str] | None:
     return re.compile("|".join(r"(?:[-_ .+]|%20)?".join(re.escape(w) for w in n) for n in sorted(full)), re.I)
 
 
+# Not logo@2x.png and not the package lodash@4.17.min.js
+_URL_MAIL = re.compile(r"[\w.+-]+(?:@|%40)(?!\d[\w-]*\.)[\w-]+(?:\.[\w-]+)*\.(?!(?:png|jpe?g|gif|svg|webp|avif|css|m?js|html?|ico|pdf)\b)"
+                       r"[a-z]{2,}(?![\w@-])", re.I)
+
+
 def _clean_url(url: str, slug: re.Pattern[str] | None) -> str:
     if _CONTACT_HREF.match(html.unescape(url)[:300]):
         # The subject of a mail link often names the job and its place, and some parsers read it.
@@ -193,7 +205,9 @@ def _clean_url(url: str, slug: re.Pattern[str] | None) -> str:
     if pii.PERSON_LINK.match(url.strip()):
         return ""
     if "@" in url or "%40" in url.lower():
-        url = re.sub(r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?![\w./@-])", "removed", url, flags=re.I)
+        url = _URL_MAIL.sub("removed", url)
+    if "+" in url:
+        url = re.sub(r"(?<=[:/ ])\+\d{8,15}(?!\d)", "removed", url)
     return slug.sub("removed", url) if slug else url
 
 
@@ -204,6 +218,13 @@ def _is_person(value: str) -> bool:
         return False
     words = m[0].split()
     return pii._is_first(words[0])[1] and pii._surname_ok(words[-1], True) and m[0].casefold() not in pii._known_names()
+
+
+_CONTACT_SCHEME = re.compile(r"\s*(?:https?://)?(?:mailto|tel|fax|sms|callto):", re.I)
+MARKS = re.compile(r"\[(?:email|phone|link|name) removed\]")
+
+
+_SCHEME_LEFT = re.compile(r"((?:mailto|tel|fax|sms):)(?=[^\"'\\<>\s?&]*[\d@])[^\"'\\<>\s?&]+", re.I)
 
 
 def _clean_tag(tag: str, doc: Doc) -> str:
@@ -223,8 +244,14 @@ def _clean_tag(tag: str, doc: Doc) -> str:
             new = _clean_url(raw, slug if name != "href" else None)
         elif "cfemail" in name:
             new = ""
+        elif _CONTACT_SCHEME.match(raw) and MARKS.search(raw) is None:
+            new = _clean_url(raw, None) if name != "title" else ""
         elif name in ("class", "id", "style", "d", "datetime", "integrity", "nonce") or name.endswith("id"):
-            return m[0]
+            if "@" not in raw:
+                return m[0]
+            new = _URL_MAIL.sub("removed", raw)
+        elif name.startswith("on"):  # location.href='tel:...'
+            new = _js_text(raw, doc)
         else:
             value = html.unescape(raw)
             changed = value
@@ -250,7 +277,9 @@ def _clean_tag(tag: str, doc: Doc) -> str:
 
     head = re.match(r"</?[\w:!?-]+", tag)
     cut = head.end() if head else 0
-    return tag[:cut] + _ATTR.sub(fix, tag[cut:])
+    done = tag[:cut] + _ATTR.sub(fix, tag[cut:])
+    # Escaped quotes, as in <a href=\\"tel:030...\\"> inside a broken JSON body, hide the start of the value.
+    return _SCHEME_LEFT.sub(r"\1", done) if ":" in done else done
 
 
 def clean_html(source: str, doc: Doc | None = None) -> str:
@@ -267,7 +296,7 @@ def clean_html(source: str, doc: Doc | None = None) -> str:
         if kind == "tag":
             new = _clean_tag(old, doc)
         elif kind == "comment":
-            new = "<!--" + pii.replace(old[4:-3], [*doc.spans(old[4:-3]), *doc.more(old[4:-3])]) + "-->" if len(old) > 12 else old
+            new = "<!--" + clean_html(old[4:-3], doc) + "-->" if len(old) > 12 else old  # often adverts of last month
         else:
             m = _PIECE.match(old)
             if not m or m["raw"].lower() == "style":
@@ -292,6 +321,8 @@ _JS_MAIL = re.compile(r"(?:(?<![\w.+\\-])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))[\
 _JS_LINK = re.compile(
     r"(?:https?:(?:\\*/){2})?(?:[\w-]+\.)?(?:linkedin\.com\\*/(?:mwlite\\*/)?(?:in|pub)\\*/|xing\.com\\*/(?:profile|people)\\*/|"
     r"calendly\.com\\*/|wa\.me\\*/)(?:[^\s<>\"'`()\[\]\\]|\\+/)*", re.I)
+_JS_ENTITY_MAIL = re.compile(r"(?:&#x?\w{2,5};|[\w.+-]){1,60}(?:&#64;|&#x40;)(?:&#x?\w{2,5};|[\w.-]){4,}", re.I)
+_JS_NBSP_PHONE = re.compile(r"\+\d[\d ()/-]*(?:(?:\\+u0026nbsp;|&nbsp;|\\+u00a0)[\d ()/-]*\d)+")
 _JS_ESCAPE = re.compile(r"\\+(?:[nrt]|u(?!0022|0027|005[cC])[0-9a-fA-F]{4})")
 
 
@@ -342,10 +373,14 @@ def _js_text(code: str, doc: Doc) -> str:
 
     code = _JS_CONTACT.sub(value, code)
     code = re.sub(r"((?:mailto|tel):)[^\"'`\\<> ?]+", r"\1", code)
+    if "&#64;" in code or "&#x40;" in code.lower():
+        code = _JS_ENTITY_MAIL.sub(EMAIL_MARK, code)
+    if "nbsp" in code or "00a0" in code:
+        code = _JS_NBSP_PHONE.sub(lambda m: PHONE_MARK if 8 <= len(re.sub(r"&nbsp;|\\\\u\w{4}|\D", "", m[0])) <= 15 else m[0], code)
     code = _JS_LINK.sub("", _JS_MAIL.sub(EMAIL_MARK, code))
     view = _JS_ESCAPE.sub(lambda m: " " * len(m[0]), code)  # same positions, but "\\nJane" is a word of its own
     spans = [Span(m.start(), m.end(), PHONE_MARK) for m in pii.INTL.finditer(view)
-             if view[m.start()] in "+(" and pii._is_phone(view, m.start(), m.end(), 8, 15)] if "+" in code else []
+             if (view[m.start()] in "+(" or re.search(r"[ /]", m[0])) and pii._is_phone(view, m.start(), m.end(), 8, 15)]
     return pii.replace(code, [*spans, *doc.more(view)])
 
 
@@ -415,7 +450,9 @@ def _new_string(text: str, key: str, person: bool, doc: Doc) -> Callable[[], str
     def same() -> str:
         return text
 
-    if len(text) < 3 or key == "\0":
+    if key == "\0":
+        return (lambda: _URL_MAIL.sub("removed", text)) if "@" in text else same
+    if len(text) < 3:
         return same
     if person and key not in ("type", "contacttype", "id", "context") and not _is_enum(text):
         if pii.CANDIDATE.fullmatch(text.strip()) and " " in text.strip() and pii._is_first(text.split()[0])[0]:
@@ -474,7 +511,7 @@ def _rewrite(source: str, data: Any, parent: Doc | None) -> str:
     texts: list[str] = []
     for text, key, person, group in _strings(data):
         texts.append(text)
-        if key == "\0" or len(text) < 3:
+        if len(text) < 3 or (key == "\0" and "@" not in text):
             later.append(None)
             continue
         doc = docs.setdefault(group, Doc())

@@ -17,6 +17,7 @@ from jobradar.parsers.base import ParseContext
 from jobradar.parsers.platforms import greenhouse, teamtailor
 from jobradar.pipeline.normalize import to_row
 
+CODED = "".join(f"&#{ord(c)};" for c in "jane.doe@firma.de")
 SECRET = re.compile(r"Doe|Muster|Jane|Erika|example\.(?:com|org)|555|612|1234", re.I)
 
 
@@ -206,3 +207,44 @@ def test_a_body_that_cannot_be_cleaned_is_not_stored(tmp_path: Path, monkeypatch
 def test_codes_and_job_words_stay(text: str) -> None:
     """Found by comparing every cleaned file with its original."""
     assert pii.scrub(text) == text
+
+
+@pytest.mark.parametrize("markup", [
+    '<a rel=""index,follow" >x</a> <p>jane.doe@firma.de</p> <b title="y">z</b>',  # a stray quote must not hide the text behind it
+    '<p"><div>jane.doe@firma.de</div><i class="a">',
+    '<a data-id="mailto:jane.doe@firma.de">x</a>',
+    '<a class="jane.doe@firma.de">x</a>',
+    '<a href="http://mailto:jane.doe@firma.de/">x</a>',
+    '<a href="http://jane.doe@firma.de/">x</a>',
+    '<a href="https://outlook.office365.com/book/jane.doe@firma.de/">x</a>',
+    '<a style="href:jane.doe@firma.de;target:_self;">x</a>',
+    f'<!-- <p title="old advert">{CODED}</p> -->',
+    f'<script>a={{b:"<a href=\\"{CODED}\\">"}}</script>',
+])
+def test_addresses_in_broken_markup(markup: str) -> None:
+    done = pii_body.clean_html(markup)
+    assert "doe" not in done and "&#64;" not in done
+
+
+@pytest.mark.parametrize("markup", ['<a url="tel:+4930123456">x</a>', "<a onclick=\"location.href='tel:030123456'\">x</a>",
+                                    '<a href="Tel.: +4930123456">x</a>', '<a href="+49 30 123456">x</a>', "<p>+371 67 50 00 00</p>",
+                                    "<p>a +36 30/123-4567-es</p>", "<b>Vilnius</b><b>+370 5 123 4567</b><b>Send</b>",
+                                    "<p>+37051234567Send</p>", "<b>Vilnius</b><b>&#043;370 5 123 4567</b>", "<p>00 353 1 240 1234</p>", "<p>+49-30-2025-2000</p>",
+                                    '<p>{"ID": "+65 6123 1241"}</p>',
+                                    '<script>f({text: "0049 6033 / 123 456"})</script>', "<a href='/es/tel: +37051234567/'>x</a>",
+                                    '<a href=\\"tel:01701234567\\">x</a>',
+                                    '<script>f("tel. +370\\\\u0026nbsp;686 12345")</script>',
+                                    "<a onclick=\"gtag('event', {'label': '+49 451 1234567'})\">x</a>"])
+def test_numbers_in_broken_markup(markup: str) -> None:
+    assert not re.search(r"\d{3}", pii_body.clean_html(markup))
+
+
+@pytest.mark.parametrize("markup", ['<img src="/logo@2x.png">', '<script src="https://cdn.example/npm/swiper@10/swiper.js"></script>',
+                                    '<script src="https://cdn.example/lodash@4.17.21/lodash.min.js"></script>',
+                                    "<script>d.setTime(d.getTime()+31536000000);</script>"])
+def test_files_with_an_at_sign_stay(markup: str) -> None:
+    assert pii_body.clean_html(markup) == markup
+
+
+def test_addresses_used_as_keys() -> None:
+    assert pii_body.clean_json('{"jobs@firma.de": "orders", "@type": "x"}') == '{"removed": "orders", "@type": "x"}'

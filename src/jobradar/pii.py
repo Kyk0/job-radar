@@ -108,7 +108,8 @@ _SEP = r"[\s().\-/\u2010-\u2015\u2212\u00b7\u2022|]"
 _RUN = rf"\d(?:{_SEP}{{0,3}}\d)"
 _NOT_BEFORE = r"(?<![\w/=&#%$€£+])(?<!\d[.,\-])(?<![\w.]-)"
 _NOT_AFTER = r"(?![\w%]|-\w)"
-INTL = re.compile(rf"{_NOT_BEFORE}(?:\+|\uff0b|\(\+|00(?=[1-9]))\s?{_RUN}{{7,15}}{_NOT_AFTER}")
+# After a plus the number may run into the next word: "+370 5 1234567Send us your CV".
+INTL = re.compile(rf"{_NOT_BEFORE}(?:(?:\+|\uff0b|\(\+)\s?{_RUN}{{7,15}}(?![\d%]|-\d)|00\s?(?=[1-9]){_RUN}{{7,15}}(?![\w%]|-\d))")
 NANP = re.compile(r"(?<![\w/=.$€£+-])(?:\+?1[-.\s])?(?:\(\d{3}\)\s?|\d{3}([-.\s\u2010-\u2015]))\d{3}[-.\s\u2010-\u2015]\d{4}(?![\w%-])")
 ZERO = re.compile(rf"{_NOT_BEFORE}\(?0{_SEP}{{0,2}}[1-9](?:{_SEP}{{0,3}}\d){{6,11}}{_NOT_AFTER}")
 PHONE_WORD = re.compile(
@@ -136,17 +137,21 @@ _MONEY_AFTER = re.compile(r"\s?(?:[$€£₹¥%]|(?:usd|eur|euro|gbp|kr|nok|sek|
 def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
     raw = text[start:end]
     digits = re.sub(r"\D", "", raw)
-    if not low <= len(digits) <= high or _DATE.search(raw) or _TIME.search(raw):
+    if not low <= len(digits) <= high:
+        return False
+    # No date, time or register number starts with a plus: "+49 30 2025-2000", "ID: +65 6123 4567" are phones.
+    plus = raw[0] == "+" and len(digits) > 8
+    if not plus and (_DATE.search(raw) or _TIME.search(raw)):
         return False
     if re.fullmatch(r"[0-2]\d[0-5]\d\s?[-\u2010-\u2015]\s?[0-2]\d[0-5]\d", raw.strip()):  # 0900-1730
         return False
     if len(re.findall(r"\.00(?=\.)", raw)) >= 2:  # 01.00.02.01.00.1 is an account code
         return False
-    if digits.endswith("00000") or len(set(digits)) == 1:
+    if (digits.endswith("00000") and not re.match(r"\+\d+[ /-]", raw)) or len(set(digits)) == 1:
         return False
     if _THOUSANDS.fullmatch(raw.strip()) and digits.endswith("000"):
         return False
-    return not _NUMBER_LABEL.search(text[max(0, start - 30):start]) and not _MONEY_AFTER.match(text[end:end + 8])
+    return (plus or not _NUMBER_LABEL.search(text[max(0, start - 30):start])) and not _MONEY_AFTER.match(text[end:end + 8])
 
 
 def _phones(text: str) -> list[Span]:

@@ -118,7 +118,7 @@ PHONE_WORD = re.compile(
     r"τηλ\w*|τηλέφωνο|στο|στον|καλέστε|direct|hotline|helpline|nummer\w*|numer|number|t|m|p|f|☎️?|📞|📱|✆|電話|전화|☏)(?!\w)[.:\s]*", re.I)
 LABELLED = re.compile(
     PHONE_WORD.pattern + r"(?:\((?:\w+\s?){1,3}\)|(?:nr|no|nummer|number|numer|us|me|oss|mig|meg|uns|at|on|op|på|unter|under|is|"
-    r"au|al|pod|numeriu|to|til|till|direkte|direkt|op|zu|unserer?|onze|:|[^\d\s\w])[.:\s]*){0,4}(?P<num>[+(]{0,2}" + _RUN + r"{5,14})(?![\w%])", re.I)
+    r"au|al|pod|numeriu|to|til|till|direkte|direkt|op|zu|unserer?|onze|:|[^\d\s\w])[.:\s]*){0,4}(?P<num>[+(]{0,2}" + _RUN + r"{5,14})(?![\w%]|-\w)", re.I)
 # Digits that may be a phone number when they stand next to other contact data.
 NEARBY = re.compile(rf"{_NOT_BEFORE}(?<!\d )\(?{_RUN}{{6,13}}{_NOT_AFTER}")
 _DATE = re.compile(r"(?<!\d)(?:\d{1,2}[./\-\s]{1,2}\d{1,2}[./\-\s]{1,2}(?:19|20)\d\d|(?:19|20)\d\d[./\-]\d{1,2}[./\-]\d{1,2}"
@@ -139,6 +139,8 @@ def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
     if not low <= len(digits) <= high or _DATE.search(raw) or _TIME.search(raw):
         return False
     if re.fullmatch(r"[0-2]\d[0-5]\d\s?[-\u2010-\u2015]\s?[0-2]\d[0-5]\d", raw.strip()):  # 0900-1730
+        return False
+    if len(re.findall(r"\.00(?=\.)", raw)) >= 2:  # 01.00.02.01.00.1 is an account code
         return False
     if digits.endswith("00000") or len(set(digits)) == 1:
         return False
@@ -347,7 +349,7 @@ def _surname_ok(token: str, strict: bool) -> bool:
     w = _low(token)
     if len(w) < 2:
         return token[:1].isupper()  # an initial
-    if w in _ROLE:
+    if w in _ROLE or any(c.isdigit() for c in w):  # "Histopathologist PAHI6806"
         return False
     if w in _SURNAME_WORDS:
         return True
@@ -370,7 +372,7 @@ _PERSON_AFTER = re.compile(
     r"[ \t]*(?:\((?:she|he|they|sie|er|zij|hij|elle|il|ella)\b|"
     r"(?:from|in|aus|von|vom|z|ze|från|fra|van|uit|de|du|del|della|dal) (?:(?:our|the|unser\w*|dem|der|ons|onze|het|notre|la|nostro|nuestro|"
     r"vårt|vores|vårt) )?(?:people|hr|human resources|talent|recruit\w*|recrut\w*|rekrut\w*|personal\w*)\b|"
-    r"(?:zu |gerne |direkt )?(?:kontaktieren|anrufen|anschreiben)\b|(?:will|wird|zal) (?:contact|reach out|be in touch|call you|sich|contact)\b)", re.I)
+    r"(?:zu |gerne |direkt )?(?:kontaktieren|anrufen|anschreiben)\b|(?:freut|freuen) sich (?:auf|über)\b|(?:will|wird|zal) (?:contact|reach out|be in touch|call you|sich|contact)\b)", re.I)
 # "Joan (Head of Growth)": written out as a role, so the word before it is a person and not a product.
 _ROLE_IN_BRACKETS = re.compile(
     r" ?\((?:our |the |your |unser\w* |dein\w* )?(?:head of|director|direct(?:eur|rice)|team ?lead\w*|vp|chief|c[etpofm]o\b|co-?founder|founder|"
@@ -486,7 +488,8 @@ class _Finder:
         if j - i >= 2 and toks[j - 1][2][0].isupper():
             s, e = start, toks[j - 1][1]
             words = [t for _, _, t in toks[i:j]]
-            if not all(w.isupper() for w in words) and not self.company(s, e) and (
+            short = any(w.isupper() and len(w) <= 3 for w in words)  # "Metrostav CZ"
+            if not short and not all(w.isupper() for w in words) and not self.company(s, e) and (
                     self.after_label(s) or self.before_contact(e) or self.before_role(e) or self.before_common(e)):
                 self.add(s, e)
                 return j

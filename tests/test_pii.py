@@ -157,6 +157,7 @@ def test_robots_comments_are_dropped() -> None:
     ("Meet the Talent team, Rachel U. first", ["Rachel"]),
     ("Wir bauen Software.\nVielen Dank\nIsabel Musterfrau", ["Isabel", "Musterfrau"]),
     ("Work directly with Abigail Exampleton, Head of Global Revenue, on plans", ["Abigail", "Exampleton"]),
+    ("Anabel freut sich auf deine Nachricht", ["Anabel"]),
     ("Zögere bitte nicht, Ricardo zu kontaktieren!", ["Ricardo"]),
     ("Du arbeitest eng mit Konrad (Head of Growth) zusammen", ["Konrad"]),
     ("Στείλε το βιογραφικό σου ή απευθύνσου στο 2810000123 (Δευτέρα)", ["2810000123"]),
@@ -196,3 +197,12 @@ def test_a_body_that_cannot_be_cleaned_is_not_stored(tmp_path: Path, monkeypatch
     with pytest.raises(rawstore.NotText):
         rawstore.save(b"<p>x</p>")
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("text", [
+    "Consultant Histopathologist PAHI6806\nContact the department", "Kontakt: Metrostav CZ, a.s.",
+    "M 1-2026-000963-8a70a682a1efde", "INTER - BANK ACCOUNTING MG - 01.00.02.01.00.1",
+])
+def test_codes_and_job_words_stay(text: str) -> None:
+    """Found by comparing every cleaned file with its original."""
+    assert pii.scrub(text) == text

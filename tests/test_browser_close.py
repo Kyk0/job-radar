@@ -14,6 +14,9 @@ from jobradar.pipeline import parse, runs
 from .test_career_flow import URL, answer, make_source
 
 
+WAITING = "SELECT count(*) FROM captures WHERE parse_status='pending'"
+
+
 @pytest.mark.skipif(not os.path.exists(browser.CHROME), reason="needs Chrome")
 async def test_browser_closes_while_parse_workers_live(pool: Any) -> None:
     run_id = await runs.get_run(pool, "live", "live:browser")

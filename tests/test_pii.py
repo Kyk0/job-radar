@@ -287,6 +287,30 @@ def test_an_at_sign_that_is_no_address(text: str) -> None:
     assert pii.scrub(text) == text
 
 
+@pytest.mark.parametrize("text", [
+    "kan du ringe på 73 21 43 65 og oplyse", "INFORMATION. 973-3212340 OUR LOCATION", "Recruiterin 0228 - 2012134 (Mo)",
+    "Πληροφορίες : 210-8123412 Η", "-📞920 12 355 Mats", "kontorschef 0346-512 93. Facklig", "Tel. 040 - 720 12 661 per Mail",
+    "via 06-48123141of stuur een mail", "contacter au 460 8123 si tu", "[name removed]: 930 12 71 Firma", "CV al: 5563512909",
+    "[name removed] (02219128412237).", "Ph# 7276512477 |", "Kids 651.12.72.02 Kids", "Kari Muster 97123649 (om"])
+def test_phone_numbers_in_odd_spellings(text: str) -> None:
+    assert "[phone removed]" in pii.scrub(text)
+
+
+@pytest.mark.parametrize("text", [
+    "EU 2016/679", "kl. 08.00-16.30", "lön på 25 000 kr", "3.000 – 3.500 Euro", "Req ID: 2273506420", "sista dag 20261231",
+    "IEC 62443-4-2", "konto nr 12345678", "[name removed], 2027-01-04 to 2027-07-30", "start på 20270301", "cost centre 0022 - 9085500"])
+def test_numbers_that_are_no_phones(text: str) -> None:
+    assert pii.scrub(text) == text
+
+
+def test_numbers_only_the_finished_body_shows() -> None:
+    page = ('<a href="https://Tell:06 - 11121517">x</a><script>self.push([1,"\\"href\\":\\"tel: 2722 691-512\\""])</script>'
+            '<script>x({telephone:"38 12 72 72",id:"38127273",phone:38127274})</script><p class="Paragraph SCXW161234937">telt</p>')
+    done = pii_body.clean_body(page.encode()).decode()
+    assert "1112" not in done and "691" not in done and "38 12" not in done
+    assert "38127273" in done and "38127274" in done and "SCXW161234937" in done
+
+
 def test_odd_addresses_in_pages() -> None:
     page = ('<a href="#MAIL:&#97;&#107;&#114;(at)firma.example">x</a><input value=\'employee_email=jane.muster%40firma.example\'>'
             '<script>self.push([1,"{\\"children\\":\\"jane.muster@hy\u2011motor.example\\"}"])</script>')

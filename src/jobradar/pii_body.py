@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 8  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 9  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):
@@ -641,6 +641,31 @@ def _decode(body: bytes) -> tuple[str, str, str]:
     return body.decode("utf-8", "surrogateescape"), "utf-8", "surrogateescape"
 
 
+_NUM = r"[+(]?\d[\d\s()/.\u2010-\u2015-]{5,18}\d"
+_LAST = tuple(re.compile(p, re.I) for p in (
+    # href="https://Tell:06 - 12345678", {"href":"tel: 2722 123-456"}, "Tel: 094 1234567" in a script
+    rf"(?P<a>\b(?:tell?(?:to)?|sms|callto|whatsapp|telefax|fax|telefon|phone|mobile|mobil)\.?(?::|%3a)\s{{0,2}}/{{0,2}}(?:%20)?)(?P<n>{_NUM})(?![\w%])",
+    # {\\"mobileNumber\\":\\"02861 1234 567\\"}, telephone:"38 12 34 56"; never a number without quotes, that is an id
+    rf"(?P<a>(?:phone|telephone|mobile|fax|tel)(?:_?(?:number|nr|display|short))?\\*[\"']?\s?:\s?\[?\\*[\"'])(?P<n>{_NUM})(?=\\*[\"'])",
+    rf"(?P<a>(?:phone|tel)[\w-]{{0,20}}\\*[\"'][^<>]{{0,80}}>(?:\s{{0,9}}</\w{{1,9}}>)?\s{{0,40}})(?P<n>{_NUM})(?=\s{{0,40}}<)",
+    r"(?P<a>\btitle=\\*[\"'])(?P<n>\+?\d[\d ()/-]{7,16}\d)(?=\\*[\"'])",
+    r"(?P<a>)(?P<n>&#43;\d[\d ()/-]{6,18}\d)(?!\d)"))
+
+
+def _last_look(text: str) -> str:
+    """Numbers that only the finished body shows, because a script or a tag cut their label off."""
+    def fix(m: re.Match[str]) -> str:
+        number = m["n"]
+        if len(re.sub(r"\D", "", number.replace("&#43;", "+"))) < 7 or pii._DATE.search(number) or pii._TIME.search(number):
+            return m[0]
+        if re.fullmatch(r"[1-9]\d+", number) and m["a"][-1:] not in "\"'>":  # {phone:38127274}: a value of a script
+            return m[0]
+        return m["a"]
+    for pattern in _LAST:
+        text = pattern.sub(fix, text)
+    return text
+
+
 def clean_body(body: bytes) -> bytes:
     """The same body without contact data. Raises NotText for anything that is not text."""
     if not body.strip():
@@ -658,6 +683,7 @@ def clean_body(body: bytes) -> bytes:
         out = clean_xml(text)
     if out is None:
         out = clean_html(text, Doc(page=True))
+    out = _last_look(out)
     return body if out == text else out.encode(codec, errors)
 
 

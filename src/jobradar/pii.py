@@ -129,7 +129,7 @@ PHONE_WORD = re.compile(
     r"whats\s?app|viber|fax|telefax|call|llámanos|ring|bel|appelez|anruf\w*|telefoon\w*|komórk\w*|kom|тел\w*|моб\w*|"
     r"τηλ\w*|τηλέφωνο|στο|στον|καλέστε|direct|hotline|helpline|nummer\w*|numer|number|t|m|p|f|☎️?|📞|📱|✆|電話|전화|☏)(?!\w)[.:\s]*", re.I)
 LABELLED = re.compile(
-    PHONE_WORD.pattern + r"(?:\((?:\w+\s?){1,3}\)|(?:nr|no|nummer|number|numer|us|me|oss|mig|meg|uns|at|on|op|på|unter|under|is|"
+    PHONE_WORD.pattern + r"(?:\((?:\w+\s?){1,3}\)|(?:nr|no|nummer|number|numer|num[ue]r\w{1,3}|us|me|oss|mig|meg|uns|at|on|op|på|unter|under|is|"
     r"au|al|pod|numeriu|to|til|till|direkte|direkt|op|zu|unserer?|onze|:|[^\d\s\w])[.:\s]*){0,4}(?P<num>[+(]{0,2}" + _RUN + r"{5,14})(?![\w%]|-\w)", re.I)
 # Digits that may be a phone number when they stand next to other contact data.
 NEARBY = re.compile(rf"{_NOT_BEFORE}(?<!\d )\(?{_RUN}{{6,13}}{_NOT_AFTER}")
@@ -141,13 +141,13 @@ _THOUSANDS = re.compile(r"\d{1,3}(?:[\s.]\d{3})+")
 _NUMBER_LABEL = re.compile(
     r"(?:\b(?:ref|reference|referenz\w*|id|kennziffer|stellen\w*|job|req\w*|code|kvk|cvr|vat|uid|nip|krs|regon|ičo|ico|dič|"
     r"hrb|iban|bsn|siret|siren|rcs|abn|acn|ein|btw|mva|org|orgnr|oib|license|licence|registration|registered|"
-    r"company|konto\w*|account|bic|rpps|finess|kodas|reg|cui|zip|plz|isbn|issn|doi|iso|din|en|nmls|eoe|"
+    r"company|konto(?:nr|nummer|nr\.)?|account|bic|rpps|finess|kodas|reg|cui|zip|plz|isbn|issn|doi|iso|din|en|nmls|eoe|"
     r"salary|gehalt|usd|eur|gbp|inr|chf|nok|sek|dkk|pln|huf|jpy)\b\W{0,3}(?:(?:nr|no|number|nummer|id|num|code)\b\W{0,3})?|[$€£#₹¥])\s*$", re.I)
-_MONEY_AFTER = re.compile(r"\s?(?:[$€£₹¥%]|(?:usd|eur|euro|gbp|kr|nok|sek|dkk|pln|zł|kč|czk|huf|inr|ft|chf|brutto|gross|per|p\.a)\b)", re.I)
+_MONEY_AFTER = re.compile(r"\s?(?:[$€£₹¥%]|(?:usd|eur|euro|gbp|kr|nok|sek|dkk|pln|zł|kč|czk|huf|inr|ft|chf|brutto|gross|per(?!\s?(?:e-?)?mail)|p\.a)\b)", re.I)
 
 
 # ZIP+4 "07901-2140", Brazilian "01333-010", "08102 | 39.94" with coordinates, "0022 - 9085500" of a cost centre
-_POSTCODE = re.compile(r"(?:\d{5}-\d{3,4}|\d{4} - \d{7})$|\d{5}\s?\|")
+_POSTCODE = re.compile(r"(?:\d{5}-\d{3,4}|00\d\d - \d{7})$|\d{5}\s?\|")
 
 
 def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
@@ -170,11 +170,36 @@ def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
         return False
     if _THOUSANDS.fullmatch(raw.strip()) and digits.endswith("000"):
         return False
-    return (plus or not _NUMBER_LABEL.search(text[max(0, start - 30):start])) and not _MONEY_AFTER.match(text[end:end + 8])
+    return (plus or not _NUMBER_LABEL.search(text[max(0, start - 30):start])) and not _MONEY_AFTER.match(text[end:end + 14])
+
+
+# Spellings that the general patterns miss, each with the words or the shape that make it a phone number.
+_ODD_PHONES = tuple(re.compile(p) for p in (
+    r"(?:📞|📱|☎️?|\b[Pp]h ?#)\s{0,2}(?P<n>\+?\d(?:[ -]?\d){7,13})(?!\d)",
+    r"(?:\bvia|\bop|\b[Bb]el|\b[Tt]el\.?:?)\s(?P<n>0\d(?:[ -]?\d){8})(?=[a-z])",  # "06-12345678of stuur een mail"
+    r"(?<![\w-])(?P<n>[2-9]\d\d-(?:\d{7}|\d{3}-\d{5}))(?![\w-])",
+    r"[α-ωά-ώ]\s?:\s?(?P<n>2\d{2,3}\s?-?\s?\d{6,7})(?!\d)",
+    r"\b(?:[Rr]ing\w*|[Kk]ontakt\w*|[Tt]lf\.?|[Tt]a kontakt)\b[^.\n\d]{0,60}\spå\s(?P<n>\d\d(?: \d\d){3}|\d{3} \d\d ?\d{3}|[2-9]\d{7})(?![\w%])",
+    r"\b(?:leder|rådgiver|sjef|leiar|Per|Kari|[A-ZÆØÅ][a-zæøå]+ [A-ZÆØÅ][a-zæøå]+)(?: [\wæøå]+){0,2} (?P<n>[49]\d{7})(?![\w%])",
+    r"\b(?:[Cc]ontacter|[Aa]ppel\w+|[Jj]oindre)[^.\n\d]{0,20} au (?P<n>\d{3}[ .-]\d{4}|\d{3}[ .-]\d{3}[ .-]\d{4})(?!\d)",
+    r"\b(?:CV|[Ww]hat.{0,3}[Aa]pp|[Cc]el\w*|[Ll]lama\w*|[Cc]omun\w+)\W{0,3}al?:?\s(?P<n>\d{10})(?!\d)",
+    r"(?<![\d.,])(?P<n>[679]\d\d\.\d\d\.\d\d\.\d\d)(?![\d.])"))
+# "[name removed] (414 12 336)", "Jane Doe: 930 12 71"
+_AFTER_NAME = re.compile(
+    r"[\s:,(|\u2010-\u2015-]{1,4}(?:(?:på|via|op|au|at|on|under|unter|tlf|tel|mob\w*)\.?:?\s){0,2}(?P<n>[+(]?\d(?:[\s./()-]{0,2}\d){6,14})(?![\w%]|-\w)")
+
+
+def _phones_after_names(text: str, ends: Iterable[int]) -> list[Span]:
+    found = [m for e in ends if (m := _AFTER_NAME.match(text, e))]
+    return [Span(m.start("n"), m.end("n"), PHONE_MARK) for m in found
+            if _is_phone(text, m.start("n"), m.end("n"), 7, 15) and not re.match(r"(?:19|20)\d\d(?!\d)", m["n"])]
 
 
 def _phones(text: str) -> list[Span]:
     out: list[Span] = []
+    for odd in _ODD_PHONES:
+        out += [Span(m.start("n"), m.end("n"), PHONE_MARK) for m in odd.finditer(text)
+                if _is_phone(text[m.start("n"):m.end("n") + 14], 0, m.end("n") - m.start("n"), 7, 15)]  # "Ph# 72..." is no code
     for m in INTL.finditer(text):
         if _is_phone(text, m.start(), m.end(), 8, 15):
             out.append(Span(m.start(), m.end(), PHONE_MARK))
@@ -770,6 +795,8 @@ def find(text: str, first_alone: bool = True) -> list[Span]:
         anchors = [*spans, *(Span(m.start(), m.end(), EMAIL_MARK) for m in MARK.finditer(text))]
         spans += _phones_nearby(text, anchors)
     spans += _Finder(text, spans).run()
+    spans += _phones_after_names(text, [
+        *(s.end for s in spans if s.mark == NAME_MARK), *(m.end() for m in MARK.finditer(text) if m[0] == NAME_MARK)])
     names = frozenset(names_in(text, spans))
     spans += spread(text, names, first_alone)
     if not first_alone:

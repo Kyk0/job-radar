@@ -66,7 +66,7 @@ def vocabulary() -> tuple[frozenset[str], frozenset[str], frozenset[str], frozen
 _AT = r"(?:@|\uff20|\s?[(\[{<]\s?(?:at|@|ät|a|arroba|æt|snabel-?a|kukac|zavináč)\s?[)\]}>]\s?)"
 _DOT = r"(?:\.|\s?[(\[{]\s?(?:dot|punkt|punt|point|punto|\.)\s?[)\]}]\s?)"
 EMAIL = re.compile(
-    rf"[\w.+'’&%-]*[\w+]{_AT}[\w-]+(?:{_DOT}[\w-]+)*{_DOT}[^\W\d_]{{2,}}(?![\w@])"
+    rf"[\w.+'’&%-]*[\w+]{_AT}[\w\u2010\u2011-]+(?:{_DOT}[\w\u2010\u2011-]+)*{_DOT}[^\W\d_]{{2,}}(?![\w@])"
     # "jane.doe at example dot com"
     r"|[\w.+-]+ (?:at|AT) [\w-]+(?: (?:dot|DOT) [\w-]+)* (?:dot|DOT) [a-zA-Z]{2,}\b"
     # an address with a space around the @; "from @example.com" names a domain, not a person

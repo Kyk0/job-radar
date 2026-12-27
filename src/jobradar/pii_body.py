@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 5  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 6  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):
@@ -247,10 +247,10 @@ def _clean_tag(tag: str, doc: Doc) -> str:
         elif _CONTACT_SCHEME.match(raw) and MARKS.search(raw) is None:
             new = _clean_url(raw, None) if name != "title" else ""
         elif name in ("class", "id", "style", "d", "datetime", "integrity", "nonce") or name.endswith("id"):
-            if "@" not in raw:
+            if "@" not in raw and not (name == "data-trackid" and "+" in raw):
                 return m[0]
-            new = _URL_MAIL.sub("removed", raw)
-        elif name.startswith("on"):  # location.href='tel:...'
+            new = _URL_MAIL.sub("removed", raw) if "@" in raw else pii.replace(raw, pii.strict_spans(raw))
+        elif name.startswith(("on", "@", "x-on")):  # location.href='tel:...'
             new = _js_text(raw, doc)
         else:
             value = html.unescape(raw)
@@ -299,10 +299,13 @@ def clean_html(source: str, doc: Doc | None = None) -> str:
             new = "<!--" + clean_html(old[4:-3], doc) + "-->" if len(old) > 12 else old  # often adverts of last month
         else:
             m = _PIECE.match(old)
-            if not m or m["raw"].lower() == "style":
+            if not m:
                 continue
             start = m.start("code")
-            new = _clean_tag(old[:start], doc) + _clean_code(old[start:m.end("code")], doc) + old[m.end("code"):]
+            if m["raw"].lower() == "style":  # comments name the author of the theme
+                new = _URL_MAIL.sub("removed", old) if "@" in old else old
+            else:
+                new = _clean_tag(old[:start], doc) + _clean_code(old[start:m.end("code")], doc) + old[m.end("code"):]
         if new != old:
             edits.append((a, b, new))
     return _apply(source, edits) if edits else source

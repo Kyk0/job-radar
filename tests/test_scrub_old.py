@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -71,3 +73,35 @@ async def test_old_data_is_cleaned(pool: Any, tmp_path: Path, monkeypatch: pytes
     row = await pool.fetchrow("SELECT description, desc_hash FROM jobs WHERE id=$1", job)
     assert "Doe" not in row["description"] and row["desc_hash"] != "old"
     assert await pool.fetchval("SELECT body FROM robots") == "Disallow: /a"
+
+
+async def test_reread_restores_titles_and_keeps_closed_jobs(
+        pool: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An old rule turned 'Contact Center Agent' into 'Contact [name removed]'."""
+    monkeypatch.setattr(rawstore, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(scrub_old, "VAR", tmp_path)
+    monkeypatch.setattr(scrub_old, "YOUNG", -5.0)
+    source = await add_source(pool)
+    feed = {"jobs": [{"id": 1, "title": "Contact Center Agent", "absolute_url": "https://example.com/1",
+                      "location": {"name": "Riga"}, "updated_at": "2026-01-02T00:00:00Z",
+                      "content": "&lt;p&gt;Answer calls. Contact: Jane Doe, jane@example.com&lt;/p&gt;"}],
+            "meta": {"total": 1}}
+    seen = datetime(2026, 1, 3, tzinfo=UTC)
+    capture = await pool.fetchval(
+        "INSERT INTO captures(source_id, origin, page_type, url, captured_at, sha256, bytes, parse_status) VALUES "
+        "($1,'live','feed','https://boards-api.greenhouse.io/v1/boards/acme/jobs',$2,$3,1,'ok') RETURNING id",
+        source, seen, save_old(json.dumps(feed).encode()))
+    job = await pool.fetchval(
+        "INSERT INTO jobs(source_id, external_id, url, title, title_norm, description, first_seen_at, last_seen_at, "
+        "is_open, closed_at) VALUES ($1,'1','https://example.com/1','Contact [name removed]','contact','x',$2,$2,"
+        "false,now()) RETURNING id", source, seen)
+    await pool.execute("INSERT INTO job_snapshots(job_id, snapshot_date, origin, captured_at, capture_id, title) "
+                       "VALUES ($1,'2026-01-03','live',$2,$3,'Contact [name removed]')", job, seen, capture)
+    await scrub_old.clean_files(pool, 2)
+    out = await scrub_old.reread(pool, 2)
+    assert (out["captures"], out["compared"], out["different"]) == (1, 1, 0)
+    row = await pool.fetchrow("SELECT title, description, is_open, closed_at FROM jobs WHERE id=$1", job)
+    assert row["title"] == "Contact Center Agent" and "Jane" not in row["description"]
+    assert row["is_open"] is False and row["closed_at"] is not None
+    assert await pool.fetchval("SELECT title FROM job_snapshots") == "Contact Center Agent"
+    assert await pool.fetchval("SELECT count(*) FROM requests") == 0

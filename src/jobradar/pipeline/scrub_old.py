@@ -5,10 +5,11 @@
 1. files       every file in var/raw: write the cleaned copy, then point `captures` to it and note
                old -> new name in `raw_rehash`, both in one transaction
 2. references  the other places that name raw files (requests, career_checks, parser_checks, parser_attempts)
-3. delete      old files that nothing names any more
+3. reread      parse the cleaned files again, take the texts from them, compare with the originals
 4. pages       working copies of the parser agent (var/parser_agent)
 5. jobs        texts of all jobs and snapshots, robots.txt comments
-6. vacuum      so that old row versions leave the table files
+6. delete      old files that nothing names any more; look at var/scrub_differences.json first
+7. vacuum      so that old row versions leave the table files
 
 It may run during a crawl: captures that still wait for the parser and files younger than ten minutes
 are left for the next start.
@@ -34,12 +35,13 @@ from .. import db, pii_body, rawstore
 from .. import text as T
 from ..config import VAR
 from ..crawler.robots import only_rules
+from .parse import parse_capture
 
 log = logging.getLogger("jobradar.scrub_old")
 BATCH = 300
 YOUNG = 600.0
 SHA = re.compile(r"\b[0-9a-f]{64}\b")
-STEPS = ("files", "references", "delete", "pages", "jobs", "vacuum")
+STEPS = ("files", "references", "reread", "pages", "jobs", "delete", "vacuum")
 
 
 # ---- 1. raw files --------------------------------------------------------------------------------------
@@ -138,7 +140,7 @@ async def update_references(pool: asyncpg.Pool) -> Counter[str]:
     return out
 
 
-# ---- 3. old files ---------------------------------------------------------------------------------------------
+# ---- 6. old files ---------------------------------------------------------------------------------------------
 
 async def _named(pool: asyncpg.Pool) -> set[str]:
     """Every raw file that some table still names."""
@@ -217,17 +219,88 @@ def _clean_jobs(rows: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
     return [new for row in rows if (new := _clean_job(row))]
 
 
-async def reparse(pool: asyncpg.Pool, workers: int) -> Counter[str]:
-    """Read every capture again, so titles that older rules damaged come back from the raw files."""
-    from .parse import parse_pending
+# Everything except the texts must be equal; `skills` follow the description.
+_SOFT = frozenset({"description", "desc_hash", "simhash", "skills"})
 
-    # Only what is settled: a running crawl keeps its own pending captures.
-    n = await pool.execute(
-        "UPDATE captures c SET parse_status='pending' FROM sources s, runs r WHERE s.id=c.source_id AND r.id=c.run_id "
-        "AND s.status<>'disabled' AND c.parse_status IN ('ok','empty','error') AND r.status<>'running' "
-        "AND c.parsed_at < (SELECT max(done_at) FROM raw_rehash WHERE version=$1)", pii_body.VERSION)
-    totals = await parse_pending(pool, workers=workers)
-    return Counter(reparse=int(n.split()[-1]), **totals)
+
+def _read_twice(cap: dict[str, Any], old_sha: str | None) -> dict[str, Any]:
+    """Parse the cleaned file, and the original too if it still exists, and compare the two."""
+    args = (cap["parser"], cap["url"], cap["page_type"], cap["token"], cap["captured_at"], cap["meta"])
+    new = parse_capture(args[0], cap["sha256"], *args[1:])
+    rows = json.loads(new.get("rows") or "[]")
+    differs: set[str] = set()
+    compared = bool(old_sha) and rawstore.raw_path(str(old_sha)).exists()
+    if compared:
+        old = parse_capture(args[0], str(old_sha), *args[1:])
+        differs = {k for k in ("status", "error", "n", "complete", "next", "company", "expected")
+                   if old.get(k) != new.get(k)}
+        for x, y in zip(json.loads(old.get("rows") or "[]"), rows, strict=False):
+            differs |= {k for k in x if k not in _SOFT and x[k] != y[k]}
+    keep = ("external_id", "title", "title_norm", "location_raw", "location_norm", "department", "description",
+            "desc_hash", "simhash", "skills")
+    return {"id": cap["id"], "rows": json.dumps([{k: r[k] for k in keep} for r in rows]), "jobs": len(rows),
+            "status": new["status"], "compared": compared, "differs": sorted(differs)}
+
+
+_REREAD_JOBS = """
+WITH r AS (SELECT * FROM jsonb_to_recordset($1::text::jsonb) AS t(external_id text, title text, title_norm text,
+  location_raw text, location_norm text, department text, description text, desc_hash text, simhash bigint,
+  skills text[]))
+UPDATE jobs j SET
+  title=CASE WHEN {hurt_title} THEN r.title ELSE j.title END,
+  title_norm=CASE WHEN {hurt_title} THEN r.title_norm ELSE j.title_norm END,
+  location_raw=CASE WHEN {hurt_place} THEN r.location_raw ELSE j.location_raw END,
+  location_norm=CASE WHEN {hurt_place} THEN r.location_norm ELSE j.location_norm END,
+  department=CASE WHEN j.department LIKE '%removed]%' THEN coalesce(r.department, j.department) ELSE j.department END,
+  description=coalesce(r.description, j.description), desc_hash=coalesce(r.desc_hash, j.desc_hash),
+  simhash=coalesce(r.simhash, j.simhash),
+  skills=CASE WHEN r.description IS NULL THEN j.skills ELSE coalesce(r.skills, '{{}}') END
+FROM r WHERE j.source_id=$2 AND j.external_id=r.external_id AND j.last_seen_at=$3
+  AND (j.description IS DISTINCT FROM coalesce(r.description, j.description)
+       OR concat(j.title, j.location_raw, j.department) LIKE '%removed]%')
+""".format(hurt_title="j.title LIKE '%removed]%'",
+           hurt_place="j.location_raw LIKE '%removed]%' AND r.location_raw IS NOT NULL")
+_REREAD_SNAPSHOTS = """
+WITH r AS (SELECT * FROM jsonb_to_recordset($1::text::jsonb) AS t(external_id text, title text, location_raw text,
+  desc_hash text))
+UPDATE job_snapshots p SET title=r.title, location_raw=r.location_raw, desc_hash=r.desc_hash
+FROM r, jobs j WHERE j.source_id=$2 AND j.external_id=r.external_id AND p.job_id=j.id AND p.capture_id=$3
+  AND (p.title, p.location_raw, p.desc_hash) IS DISTINCT FROM (r.title, r.location_raw, r.desc_hash)
+"""
+
+
+async def reread(pool: asyncpg.Pool, workers: int) -> Counter[str]:
+    """Take the texts again from the cleaned files, so titles that older rules damaged come back.
+
+    Not parse_pending: that would open closed jobs again and add requests to runs that are over. While
+    the originals exist this is also the proof that cleaning changed nothing else, for every capture."""
+    caps = [dict(r) for r in await pool.fetch(
+        "SELECT c.id, c.source_id, c.sha256, c.url, c.page_type, c.captured_at, c.meta, s.token, "
+        "coalesce(c.meta->>'parser', s.parser) AS parser FROM captures c JOIN sources s ON s.id=c.source_id "
+        "WHERE s.status<>'disabled' AND c.parse_status IN ('ok','empty','error') "
+        "AND c.sha256 IN (SELECT new_sha FROM raw_rehash) ORDER BY c.captured_at, c.id")]
+    old = {r[0]: r[1] for r in await pool.fetch(
+        "SELECT new_sha, min(old_sha) FROM raw_rehash WHERE new_sha<>old_sha GROUP BY 1")}
+    out: Counter[str] = Counter()
+    wrong: list[dict[str, Any]] = []
+    loop = asyncio.get_running_loop()
+    gate = asyncio.Semaphore(workers * 2)
+
+    async def one(ex: ProcessPoolExecutor, cap: dict[str, Any]) -> None:
+        async with gate:
+            r = await loop.run_in_executor(ex, _read_twice, cap, old.get(cap["sha256"]))
+            async with pool.acquire() as c, c.transaction():
+                n = await c.execute(_REREAD_JOBS, r["rows"], cap["source_id"], cap["captured_at"])
+                m = await c.execute(_REREAD_SNAPSHOTS, r["rows"], cap["source_id"], cap["id"])
+            out.update(captures=1, compared=r["compared"], different=bool(r["differs"]), jobs_read=r["jobs"],
+                       jobs_changed=int(n.split()[-1]), snapshots_changed=int(m.split()[-1]))
+            if r["differs"]:
+                wrong.append({"capture": cap["id"], "parser": cap["parser"], "fields": r["differs"]})
+
+    with ProcessPoolExecutor(workers) as ex:
+        await asyncio.gather(*[one(ex, cap) for cap in caps])
+    (VAR / "scrub_differences.json").write_text(json.dumps(wrong))  # ids and field names only
+    return out
 
 
 async def clean_jobs(pool: asyncpg.Pool, workers: int) -> Counter[str]:
@@ -304,7 +377,7 @@ async def vacuum(pool: asyncpg.Pool, full: bool) -> Counter[str]:
 
 async def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--steps", nargs="+", choices=[*STEPS, "reparse"], default=list(STEPS))
+    p.add_argument("--steps", nargs="+", choices=STEPS, default=list(STEPS))
     p.add_argument("--workers", type=int, default=20)
     p.add_argument("--full", action="store_true", help="VACUUM FULL: locks the tables, never during a crawl")
     a = p.parse_args()
@@ -314,7 +387,7 @@ async def main() -> None:
     work: dict[str, Callable[[], Any]] = {
         "files": lambda: clean_files(pool, a.workers), "references": lambda: update_references(pool),
         "delete": lambda: delete_old(pool), "pages": lambda: clean_pages(a.workers),
-        "reparse": lambda: reparse(pool, a.workers), "jobs": lambda: clean_texts(pool, a.workers),
+        "reread": lambda: reread(pool, a.workers), "jobs": lambda: clean_texts(pool, a.workers),
         "vacuum": lambda: vacuum(pool, a.full)}
     for step in a.steps:
         started = time.monotonic()

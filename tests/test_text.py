@@ -41,8 +41,8 @@ def test_level(title: str, level: str | None) -> None:
 
 @pytest.mark.parametrize("contact", [
     "jane.doe@example.com", "jane.doe (at) example.com", "+370 612 34567", "+49 (0)30 1234567",
-    "(555) 010-1234", "Tel.: 8 612 34567", "tlf. 01 23 45 67", "på 012-345 67 89",
-    "Whatsapp: 0123 45678901", "au 012/345 678", "unter 012 34567 890", "ring til mig på 0123 4567",
+    "(555) 010-1234", "Tel.: 8 612 34567", "tlf. 90 12 34 56", "på 070-174 06 05",
+    "Whatsapp: 0171 3920012", "au 065/012 345", "unter 030 23125 012", "ring til mig på 2012 3456",
 ])
 def test_contact_data_is_removed(contact: str) -> None:
     out = T.scrub_pii(f"Questions? {contact}. Apply now")
@@ -52,7 +52,7 @@ def test_contact_data_is_removed(contact: str) -> None:
 
 @pytest.mark.parametrize("text", [
     "Contact person: Jane Doe", "Hi, I'm Jane Doe, Head of Support",
-    "daglig leder Jane Doe tlf. 01 23 45 67", "Jane Doe, jane@example.com"])
+    "daglig leder Jane Doe tlf. 90 12 34 56", "Jane Doe, jane@example.com"])
 def test_labelled_names_are_removed(text: str) -> None:
     assert "Doe" not in T.scrub_pii(text)
 

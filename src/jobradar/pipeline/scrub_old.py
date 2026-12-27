@@ -40,6 +40,9 @@ from .parse import parse_capture
 log = logging.getLogger("jobradar.scrub_old")
 BATCH = 300
 YOUNG = 600.0
+# Newer rules can give the very file that older rules had replaced; then the older note is void.
+REPLACED = ("SELECT old_sha, new_sha, version FROM raw_rehash o WHERE new_sha IS DISTINCT FROM old_sha AND NOT EXISTS ("
+            "SELECT 1 FROM raw_rehash n WHERE n.new_sha=o.old_sha AND n.version>o.version)")
 SHA = re.compile(r"\b[0-9a-f]{64}\b")
 STEPS = ("files", "references", "reread", "pages", "jobs", "delete", "vacuum")
 
@@ -70,7 +73,7 @@ async def clean_files(pool: asyncpg.Pool, workers: int) -> Counter[str]:
         "SELECT old_sha FROM raw_rehash WHERE version=$1 UNION SELECT new_sha FROM raw_rehash "
         "WHERE version=$1 AND new_sha IS NOT NULL "
         # originals that an earlier version replaced and that wait for the delete step
-        "UNION SELECT old_sha FROM raw_rehash WHERE new_sha IS DISTINCT FROM old_sha", pii_body.VERSION)}
+        f"UNION SELECT old_sha FROM ({REPLACED}) r", pii_body.VERSION)}
     waiting = {r[0] for r in await pool.fetch("SELECT sha256 FROM captures WHERE parse_status='pending'")}
     files = await asyncio.to_thread(_raw_files)
     limit = time.time() - YOUNG
@@ -96,6 +99,13 @@ async def clean_files(pool: asyncpg.Pool, workers: int) -> Counter[str]:
             totals.update(files=len(pairs), changed=len(changed), not_text=sum(p[1] is None for p in pairs))
             if i // BATCH % 10 == 0:
                 log.info("%s of %d", dict(totals), len(todo))
+    async with pool.acquire() as c, c.transaction():
+        # A process with older rules can store a body again that was replaced long ago.
+        names = list((await _mapping(c)).items())
+        done_again = await c.execute(
+            "UPDATE captures c SET sha256=m.new FROM unnest($1::text[], $2::text[]) AS m(old, new) "
+            "WHERE c.sha256=m.old AND c.parse_status<>'pending'", [n[0] for n in names], [n[1] for n in names])
+        totals["captures_renamed"] = int(done_again.split()[-1])
     return totals
 
 
@@ -104,7 +114,7 @@ async def clean_files(pool: asyncpg.Pool, workers: int) -> Counter[str]:
 async def _mapping(c: Any) -> dict[str, str]:
     """Every old name to its present one, also over several versions of the rules."""
     step: dict[str, str] = {}
-    for r in await c.fetch("SELECT old_sha, new_sha FROM raw_rehash WHERE new_sha<>old_sha ORDER BY version"):
+    for r in await c.fetch(f"SELECT old_sha, new_sha FROM ({REPLACED}) r WHERE new_sha IS NOT NULL ORDER BY version"):
         step[r[0]] = r[1]
 
     def last(sha: str) -> str:
@@ -163,8 +173,7 @@ async def delete_old(pool: asyncpg.Pool) -> Counter[str]:
     named = await _named(pool)
     used = {r[0] for r in await pool.fetch("SELECT DISTINCT sha256 FROM captures")}
     old = [(r[0], r[1]) for r in await pool.fetch(
-        "SELECT old_sha, new_sha FROM raw_rehash o WHERE new_sha IS DISTINCT FROM old_sha AND NOT EXISTS ("
-        "  SELECT 1 FROM raw_rehash n WHERE n.new_sha=o.old_sha AND n.version>=o.version)")]
+        f"SELECT old_sha, new_sha FROM ({REPLACED}) r")]
     gone = kept = 0
     for sha, new in old:
         path = rawstore.raw_path(sha)

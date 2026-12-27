@@ -108,3 +108,35 @@ async def test_reread_restores_titles_and_keeps_closed_jobs(
     assert row["is_open"] is False and row["closed_at"] is not None
     assert await pool.fetchval("SELECT title FROM job_snapshots") == "Contact Center Agent"
     assert await pool.fetchval("SELECT count(*) FROM requests") == 0
+
+
+async def test_files_that_were_replaced_and_come_back(
+        pool: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rawstore, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(scrub_old, "YOUNG", -5.0)
+    source = await add_source(pool)
+    version = scrub_old.pii_body.VERSION
+    first, second = save_old(b"<p>one</p>"), save_old(b"<p>two</p>")
+    dirty = save_old(b"<p>jane@example.com</p>")
+    # Older rules replaced `first` by `second`, newer ones went back to `first`.
+    await pool.executemany("INSERT INTO raw_rehash(old_sha, version, new_sha) VALUES ($1,$2,$3)",
+                           [(first, version - 2, second), (second, version - 1, first)])
+    for sha in (first, second):
+        await _capture(pool, source, sha)
+    await scrub_old.clean_files(pool, 1)
+    assert {r[0] for r in await pool.fetch("SELECT sha256 FROM captures")} == {first}
+    assert await pool.fetchval("SELECT count(*) FROM raw_rehash WHERE old_sha=$1 AND version=$2", first, version) == 1
+    # The crawler stores a body once more that was cleaned before.
+    await _capture(pool, source, dirty)
+    await scrub_old.clean_files(pool, 1)
+    clean = await pool.fetchval("SELECT new_sha FROM raw_rehash WHERE old_sha=$1", dirty)
+    assert clean != dirty and await pool.fetchval("SELECT count(*) FROM captures WHERE sha256=$1", dirty) == 0
+    await scrub_old.delete_old(pool)
+    assert rawstore.raw_path(first).exists() and rawstore.raw_path(clean).exists()
+    assert not rawstore.raw_path(second).exists() and not rawstore.raw_path(dirty).exists()
+
+
+async def _capture(pool: Any, source: int, sha: str) -> None:
+    n = await pool.fetchval("SELECT count(*) FROM captures")
+    await pool.execute("INSERT INTO captures(source_id, origin, page_type, url, captured_at, sha256, bytes, parse_status) "
+                       "VALUES ($1,'live','feed',$3,now(),$2,1,'ok')", source, sha, f"http://x/{n}")

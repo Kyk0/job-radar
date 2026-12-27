@@ -31,11 +31,12 @@ _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}", re.I)  # "Disa
 
 
 def only_rules(body: str) -> str:
-    """The lines a crawler reads. Comments go, because they often hold a name and an address."""
+    """The lines a crawler reads. Comments go, because they often hold a name and an address.
+    Some hosts answer with a web page, so lines with tags and contact lines go too."""
     lines = (line.split("#", 1)[0].strip() for line in body.splitlines())
     return "\n".join(line for line in lines
                      if re.match(r"[A-Za-z][A-Za-z -]{2,24}:", line) and not _ADDRESS.search(line)
-                     and not re.search(r"<\w|tel:", line))  # some hosts answer with a web page
+                     and not re.search(r"<\w|tel:|^(?:tel|phone|fax|mobil|e-?mail)", line, re.I))
 
 
 class Robots:

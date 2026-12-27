@@ -18,7 +18,7 @@ from typing import Any
 from . import pii
 from .pii import EMAIL_MARK, NAME_MARK, PHONE_MARK, Span
 
-VERSION = 9  # raise it when the rules change; scrub_old then visits every file again
+VERSION = 10  # raise it when the rules change; scrub_old then visits every file again
 
 
 class NotText(ValueError):
@@ -321,7 +321,7 @@ def clean_html(source: str, doc: Doc | None = None) -> str:
 
 _ASSIGN = re.compile(r"(?:[\w$\])]\s*=|\(|,)\s*(?=[{\[]\s*[\"{\[])")
 _JS_CONTACT = re.compile(
-    r"(\\*[\"'])((?:[\w-]*(?:e-?mail(?:address)?|phone(?:number)?|telephone|mobile)|tel|fax|recruiter(?:name)?|contactname|"
+    r"(\\*[\"'])((?:[\w-]*(?:e-?mail(?:address)?|phone(?:number)?|telephone|mobile)|tel|fax|whatsapp|recruiter(?:name)?|contactname|"
     r"contactperson|hiringmanager|firstname|lastname)\1\s*:\s*)(?:(\\*[\"'])(?!\3)(.{1,200}?)\3|\+?\d{6,15}\b)", re.I | re.S)
 # In code a backslash belongs to the next character: "\\njane@..." starts at the j, and a link ends before \\".
 _JS_MAIL = re.compile(r"(?:(?<![\w.+\\-])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))[\w.+-]+(?:@|\\u0040|%40|\\x40)[\w\u2010\u2011-]+(?:\.[\w-]+)*\.[a-zA-Z]{2,}(?![\w/-])")
@@ -363,10 +363,68 @@ def _clean_code(code: str, doc: Doc) -> str:
     return "".join(out)
 
 
+# Some sites keep whole adverts in strings of a script: __NUXT__=(function(a){return {text:"\\u003Cp..."}}), push([1,"4:[..."]).
+_JS_STRING = re.compile(r'"(?:[^"\\\n]++|\\.)*+"|\'(?:[^\'\\\n]++|\\.)*+\'')
+_JS_CODE = re.compile(r"\b(?:function|return|var|const|let|typeof)\b\s*[\w({\[]|=>|===|&&|\|\||[;{]\s*[\w-]+\s*:\s*[\w#-]+\s*;")
+_MARKUP = re.compile(r"</?[a-zA-Z][^<>]*>")
+_FLIGHT = re.compile(r"(?m)^[0-9a-f]*:(?=[\[{\"]|T[0-9a-f]+,|I\[|HL)")
+
+
+def _js_string(m: re.Match[str], doc: Doc) -> str:
+    """One string of a script. Everything that is not clearly text stays as it is."""
+    old = m[0]
+    if len(old) < 14 or old.count(" ") < 2:
+        return old
+    raw = old[1:-1]
+    if old[0] == "'":
+        raw = re.sub(r'(?<!\\)((?:\\\\)*)"', r'\1\\"', raw)
+    raw = re.sub(r"(\\\\)|\\x([0-9a-fA-F]{2})|\\(')", lambda e: e[1] or (f"\\u00{e[2]}" if e[2] else e[3]), raw)
+    try:
+        text = json.loads(f'"{raw}"', strict=False)
+    except ValueError:
+        return old
+    new = _js_value(text, doc)
+    if new == text:
+        return old
+    out = _encode(new, old)
+    if "<" in out and re.search(r"</(?:script|!--)", out, re.I):
+        out = out.replace("</", "<\\/")
+    return out if old[0] == '"' else "'" + out[1:-1].replace('\\"', '"').replace("'", "\\'") + "'"
+
+
+def _js_value(text: str, doc: Doc) -> str:
+    if _is_drawing(text):
+        return text
+    start = text.lstrip()[:1]
+    if start in ("{", "[") and (done := clean_json(text, doc)) is not None:
+        return done
+    if _FLIGHT.search(text):  # rows of React: 4:["$","p",null,{"children":"Tel: ..."}]
+        return "\n".join(_flight_row(row, doc) for row in text.split("\n"))
+    if _MARKUP.search(text):
+        return clean_html(text, doc)
+    if _JS_CODE.search(text) or re.search(r'\w":|\\"', text):
+        return _js_text(text, doc) if '"' in text else text  # a part of a row, or of JSON
+    if len(text) < 80 or text.count(" ") < 8:
+        return pii.replace(text, [*pii.strict_spans(text), *doc.more(text)])
+    spans = doc.spans(text)
+    return pii.replace(text, [*spans, *doc.more(text)])
+
+
+def _flight_row(row: str, doc: Doc) -> str:
+    m = _FLIGHT.match(row)
+    head, rest = (row[:m.end()], row[m.end():]) if m else ("", row)
+    if rest[:1] in ("{", "[") and (done := clean_json(rest, doc)) is not None:
+        return head + done
+    if _MARKUP.search(rest) and '":' not in rest:
+        return head + clean_html(rest, doc)
+    return head + _js_text(rest, doc)
+
+
 def _js_text(code: str, doc: Doc) -> str:
     """Code that is not plain JSON, for example JSON inside a JavaScript string."""
     if len(code) < 8:
         return code
+    code = _JS_STRING.sub(lambda m: _js_string(m, doc), code)
 
     def value(m: re.Match[str]) -> str:
         key, text = m[2].lower(), m[4]
@@ -454,6 +512,11 @@ def _is_enum(text: str) -> bool:
     return bool(re.fullmatch(r"[a-z_]+|[A-Z_]{2,}|https?://\S*|\d{1,5}|true|false|", text))
 
 
+def _is_drawing(text: str) -> bool:
+    """The path of an icon, "M30 0C22.04 0 14.41 3.01...", or another row of numbers without a word."""
+    return len(text) > 24 and not re.search(r"[^\W\d_]{3}", text) and sum(c.isdigit() for c in text) > 14 and "@" not in text
+
+
 def _new_string(text: str, key: str, person: bool, doc: Doc) -> Callable[[], str]:
     """Look at the string now, build the clean version later, when all names of the advert are known."""
     def same() -> str:
@@ -461,7 +524,7 @@ def _new_string(text: str, key: str, person: bool, doc: Doc) -> Callable[[], str
 
     if key == "\0":
         return (lambda: _URL_MAIL.sub("removed", text)) if "@" in text else same
-    if len(text) < 3:
+    if len(text) < 3 or _is_drawing(text):
         return same
     if person and key not in ("type", "contacttype", "id", "context") and not _is_enum(text):
         if pii.CANDIDATE.fullmatch(text.strip()) and " " in text.strip() and pii._is_first(text.split()[0])[0]:
@@ -487,8 +550,13 @@ def _new_string(text: str, key: str, person: bool, doc: Doc) -> Callable[[], str
         return lambda: text if (new := cleaner()) == plain else html.escape(new, quote=True)
     if markup:
         return _html_later(text, doc)
-    if _KEY_SKIP.match(key) and len(text) < 60 and "@" not in text:
+    if _KEY_SKIP.match(key) and len(text) < 60 and "@" not in text and text[0] != "+":  # {"ID": "+65 6123 4567"} is a country
         return same
+    if text[0] == "+" and "&nbsp;" in text and len(text) < 60:
+        return lambda: PHONE_MARK if _JS_NBSP_PHONE.fullmatch(text) else text
+    if len(text) < 80 and not _KEY_TITLE.match(key) and " " in text.strip() and (pii.strict_spans(text) or pii.MARK.search(text)):
+        near = doc.spans(text)  # "Kontakt: Jane Doe, Tel: ..." as one short string of a page
+        return lambda: pii.replace(text, [*near, *doc.more(text)])
     if len(text) < 80 or (_KEY_TITLE.match(key) and len(text) < 300):
         return lambda: pii.replace(text, [*pii.strict_spans(text), *(doc.more(text) if _KEY_TEXT.search(key) and key != "text" else [])])
     if "&" in text:  # plain text with entities
@@ -652,6 +720,10 @@ _LAST = tuple(re.compile(p, re.I) for p in (
     r"(?P<a>)(?P<n>&#43;\d[\d ()/-]{6,18}\d)(?!\d)"))
 
 
+# An address that runs on after the hash of a file name. A hash alone before the @ is the key of a logging service.
+_GLUED_MAIL = re.compile(r"(?:(?<=%3D)|(?<![\w.+-]))(?![0-9a-f]+@)[0-9a-f]{40,}[\w.+-]+(?:@|%40)(?!\dx)[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}")
+
+
 def _last_look(text: str) -> str:
     """Numbers that only the finished body shows, because a script or a tag cut their label off."""
     def fix(m: re.Match[str]) -> str:
@@ -663,7 +735,7 @@ def _last_look(text: str) -> str:
         return m["a"]
     for pattern in _LAST:
         text = pattern.sub(fix, text)
-    return text
+    return _GLUED_MAIL.sub("removed", text)
 
 
 def clean_body(body: bytes) -> bytes:

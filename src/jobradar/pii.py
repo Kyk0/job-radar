@@ -125,7 +125,7 @@ NANP = re.compile(r"(?<![\w/=.$€£+-])(?:\+?1[-.\s])?(?:\([2-9]\d{2}\)\s?|[2-9
 ZERO = re.compile(rf"{_NOT_BEFORE}\(?0{_SEP}{{0,2}}[1-9](?:{_SEP}{{0,3}}\d){{6,11}}{_NOT_AFTER}")
 PHONE_WORD = re.compile(
     r"(?<!\w)(?:tel|tél|telf|tlfn?|tfn|phone|telephone|téléphone|telefon\w*|teléfono|telefone|telephon\w*|télephone|"
-    r"tel[eé]f|rufnummer|durchwahl|festnetz|puh|puhelin\w*|gsm|tālr\w*|mob|mobil\w*|móvil|cell\w*|cellulare|celular|handy\w*|"
+    r"tel[eé]f|rufnummer|durchwahl|festnetz|puh|puheli[nm]\w*|gsm|(?:kontakt)?tālr\w*|contact no|mob|mobil\w*|móvil|cell\w*|cellulare|celular|handy\w*|"
     r"whats\s?app|viber|fax|telefax|call|llámanos|ring|bel|appelez|anruf\w*|telefoon\w*|komórk\w*|kom|тел\w*|моб\w*|"
     r"τηλ\w*|τηλέφωνο|στο|στον|καλέστε|direct|hotline|helpline|nummer\w*|numer|number|t|m|p|f|☎️?|📞|📱|✆|電話|전화|☏)(?!\w)[.:\s]*", re.I)
 LABELLED = re.compile(
@@ -140,8 +140,8 @@ _TIME = re.compile(r"(?<!\d)[0-2]?\d[.:][0-5]\d\s?[-\u2010-\u2015/]+\s?[0-2]?\d[
 _THOUSANDS = re.compile(r"\d{1,3}(?:[\s.]\d{3})+")
 _NUMBER_LABEL = re.compile(
     r"(?:\b(?:ref|reference|referenz\w*|id|kennziffer|stellen\w*|job|req\w*|code|kvk|cvr|vat|uid|nip|krs|regon|ičo|ico|dič|"
-    r"hrb|iban|bsn|siret|siren|rcs|abn|acn|ein|btw|mva|org|orgnr|oib|license|licence|registration|registered|"
-    r"company|konto(?:nr|nummer|nr\.)?|account|bic|rpps|finess|kodas|reg|cui|zip|plz|isbn|issn|doi|iso|din|en|nmls|eoe|"
+    r"hrb|iban|bsn|siret|siren|rcs|abn|acn|ein|btw|mva|org|orgnr|oib|license|licence|registration|registered|enterprise|"
+    r"company|konto(?:nr|nummer|nr\.)?|account|bic|rpps|finess|kodas|reg|cui|zip|plz|isbn|issn|doi|(?-i:ISO|DIN|EN)|nmls|eoe|"
     r"salary|gehalt|usd|eur|gbp|inr|chf|nok|sek|dkk|pln|huf|jpy)\b\W{0,3}(?:(?:nr|no|number|nummer|id|num|code)\b\W{0,3})?|[$€£#₹¥])\s*$", re.I)
 _MONEY_AFTER = re.compile(r"\s?(?:[$€£₹¥%]|(?:usd|eur|euro|gbp|kr|nok|sek|dkk|pln|zł|kč|czk|huf|inr|ft|chf|brutto|gross|per(?!\s?(?:e-?)?mail)|p\.a)\b)", re.I)
 
@@ -176,13 +176,15 @@ def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
 # Spellings that the general patterns miss, each with the words or the shape that make it a phone number.
 _ODD_PHONES = tuple(re.compile(p) for p in (
     r"(?:📞|📱|☎️?|\b[Pp]h ?#)\s{0,2}(?P<n>\+?\d(?:[ -]?\d){7,13})(?!\d)",
-    r"(?:\bvia|\bop|\b[Bb]el|\b[Tt]el\.?:?)\s(?P<n>0\d(?:[ -]?\d){8})(?=[a-z])",  # "06-12345678of stuur een mail"
+    r"(?:\bvia|\bop|\b[Bb]el|\b[Tt]el\.?:?)\s{1,3}(?P<n>0\d(?:[ -]?\d){8})(?=[^\W\d_])",  # "06-12345678of stuur een mail"
+    r"[Ww]hats\s?[Aa]pp\b[^\w\n+]{1,6}(?P<n>0\d{9,12})(?!\d)",
+    r"\[phone removed\] ?/? ?(?P<n>\d{3} \d\d \d\d|\d{3} \d{4})(?=\s?(?:/|,|\||E?-?[Mm]ail|\[|$))",  # the second of two numbers
     r"(?<![\w-])(?P<n>[2-9]\d\d-(?:\d{7}|\d{3}-\d{5}))(?![\w-])",
     r"[α-ωά-ώ]\s?:\s?(?P<n>2\d{2,3}\s?-?\s?\d{6,7})(?!\d)",
     r"\b(?:[Rr]ing\w*|[Kk]ontakt\w*|[Tt]lf\.?|[Tt]a kontakt)\b[^.\n\d]{0,60}\spå\s(?P<n>\d\d(?: \d\d){3}|\d{3} \d\d ?\d{3}|[2-9]\d{7})(?![\w%])",
-    r"\b(?:leder|rådgiver|sjef|leiar|Per|Kari|[A-ZÆØÅ][a-zæøå]+ [A-ZÆØÅ][a-zæøå]+)(?: [\wæøå]+){0,2} (?P<n>[49]\d{7})(?![\w%])",
+    r"\b(?:\w*leder|rådgiver|sjef|leiar|Per|Kari|[A-ZÆØÅ][a-zæøå]+ [A-ZÆØÅ][a-zæøå]+)(?: [\wæøå]+){0,2} (?P<n>[49]\d{7})(?![\w%])",
     r"\b(?:[Cc]ontacter|[Aa]ppel\w+|[Jj]oindre)[^.\n\d]{0,20} au (?P<n>\d{3}[ .-]\d{4}|\d{3}[ .-]\d{3}[ .-]\d{4})(?!\d)",
-    r"\b(?:CV|[Ww]hat.{0,3}[Aa]pp|[Cc]el\w*|[Ll]lama\w*|[Cc]omun\w+)\W{0,3}al?:?\s(?P<n>\d{10})(?!\d)",
+    r"\b(?:CV|[Ww]hat.{0,3}[Aa]pp|[Cc]el\w*|[Ll]lama\w*|[Cc]omun\w+|[Cc]ont[aá]ct\w*)\W{0,3}al?:?\s(?P<n>\d{10})(?!\d)",
     r"(?<![\d.,])(?P<n>[679]\d\d\.\d\d\.\d\d\.\d\d)(?![\d.])"))
 # "[name removed] (414 12 336)", "Jane Doe: 930 12 71"
 _AFTER_NAME = re.compile(

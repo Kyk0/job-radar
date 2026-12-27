@@ -291,7 +291,9 @@ def test_an_at_sign_that_is_no_address(text: str) -> None:
     "kan du ringe på 73 21 43 65 og oplyse", "INFORMATION. 973-3212340 OUR LOCATION", "Recruiterin 0228 - 2012134 (Mo)",
     "Πληροφορίες : 210-8123412 Η", "-📞920 12 355 Mats", "kontorschef 0346-512 93. Facklig", "Tel. 040 - 720 12 661 per Mail",
     "via 06-48123141of stuur een mail", "contacter au 460 8123 si tu", "[name removed]: 930 12 71 Firma", "CV al: 5563512909",
-    "[name removed] (02219128412237).", "Ph# 7276512477 |", "Kids 651.12.72.02 Kids", "Kari Muster 97123649 (om"])
+    "[name removed] (02219128412237).", "via jane@x.example en 0657412377", "salgsleder kari muster 40512133", "contáctanos al 5563512909",
+    "[phone removed] 140 12 90 / [phone removed]", "+[phone removed] / 933 5123 Mail: x", "Tel: 087-1812385Contact", "WhatsApp: 015140512804Gehalt",
+    "kontakttālruni:24412189.", "puhelimitse 044 044 7123 tai", "Contact No: 087 7712588", "Ph# 7276512477 |", "Kids 651.12.72.02 Kids", "Kari Muster 97123649 (om"])
 def test_phone_numbers_in_odd_spellings(text: str) -> None:
     assert "[phone removed]" in pii.scrub(text)
 
@@ -366,3 +368,37 @@ def test_town_beside_contact_data_stays() -> None:
                                    "Aalekistevej 168-172 2720 Vanløse"])
 def test_postcodes_and_codes_stay(value: str) -> None:
     assert pii.scrub_short(value) == value and pii.scrub(value) == value
+
+
+def test_adverts_inside_strings_of_a_script() -> None:
+    nuxt = ('<script>window.__NUXT__=(function(a,b){return {id:"0063212713",text:"\\u003Cp\\u003EIf you have questions, please contact '
+            'the hiring manager, (Sabine Mustermann), by phone at 044 044 5123 or by email at sabine.mustermann(at)\\u003Ca\\u003Efirma.example'
+            '\\u003C\\u002Fa\\u003E.\\u003C\\u002Fp\\u003E",css:"a { color: red; margin: 0 1px 2px 3px }"}}("x y z",1))</script>')
+    done = pii_body.clean_body(nuxt.encode()).decode()
+    assert "ustermann" not in done and "5123" not in done and "firma" not in done
+    assert 'id:"0063212713"' in done and "color: red; margin: 0 1px 2px 3px" in done and done.endswith('("x y z",1))</script>')
+
+
+def test_rows_of_react_inside_a_script() -> None:
+    row = '4:["$","p",null,{"children":["Kontakt: Sabine Mustermann, Tel: 087-1812385Contact ",["$","br","4",{"id":"0063212713"}]]}]\n5:I[57121,[],""]'
+    page = f"<html><body><script>self.__next_f.push([1,{json.dumps(row)}])</script></body></html>"
+    done = pii_body.clean_body(page.encode()).decode()
+    assert "Mustermann" not in done and "1812385" not in done
+    inner = json.loads(done[done.index('[1,'):done.index(")</script>")])[1]
+    assert json.loads(inner.split("\n")[0][2:])[3]["children"][1][3]["id"] == "0063212713" and inner.endswith('5:I[57121,[],""]')
+
+
+@pytest.mark.parametrize("code", [
+    "var a='it\\'s fine', b=\"x\"; if(a&&b){call('Phone Number is required', 12345678)}", "x('a b c d e f g h i',\"q r s t\")",
+    "s.push(\"\\x3cdiv class='a b c'\\x3e\")", "x=`<path d=\"M30 0C22.0435 0 14.4129 3.01606 8 8 0 0 0-2.8 3.6 13.8 13.8\"/>`", "var re=/['\"]/g, t='one two three four five six seven eight nine ten';"])
+def test_other_code_stays(code: str) -> None:
+    page = f"<html><script>{code}</script></html>"
+    assert pii_body.clean_body(page.encode()).decode() == page
+
+
+def test_address_behind_a_hash() -> None:
+    page = ('{"path": "#/form/linkedEmail%3D' + "4289f770e9" * 5 + 'jane.muster%40firma.example"}')
+    done = pii_body.clean_body(page.encode()).decode()
+    assert "muster" not in done and "#/form/linkedEmail" in done
+    keep = "<script>var dsn = 'https://" + "9d2f87f07f" * 4 + "@log/2';</script>"
+    assert pii_body.clean_body(keep.encode()).decode() == keep

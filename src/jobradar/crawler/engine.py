@@ -21,13 +21,14 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import asyncpg
 import httpx
 
 from .. import rawstore
 from ..config import settings
-from .robots import UNREACHABLE_TTL, Robots, RobotsUnreachable
+from .robots import ROBOTS_MARK, UNREACHABLE_TTL, Robots, RobotsUnreachable
 
 if TYPE_CHECKING:
     from .browser import Browser
@@ -40,8 +41,9 @@ if "sniffio" not in sys.modules and importlib.util.find_spec("sniffio") is None:
     sys.modules["sniffio"] = None  # type: ignore[assignment]
 
 MAX_ATTEMPTS = 5
+SENT_MARK = "jobradar_sent"
 ROBOTS_ATTEMPTS = 3
-LEASE = timedelta(minutes=5)
+LEASE = timedelta(hours=1)  # a batch on a slow host needs over half an hour; a restart does not wait for it
 MAX_BODY = 60_000_000
 CLOSE_TIMEOUT = 60
 TOTAL_TIMEOUT = 240.0  # the 45 s read timeout restarts with every byte; this one does not
@@ -117,8 +119,17 @@ class Crawler:
     async def _check_request(self, request: httpx.Request) -> None:
         """Runs before every request, redirects included: a redirect may lead to another host,
         and that host has its own robots.txt. Answers are cached, so this is a dict lookup."""
-        if request.url.path == "/robots.txt":
+        if request.extensions.get(ROBOTS_MARK):
             return
+        sent = request.extensions.get(SENT_MARK)
+        if sent is not None:
+            sent["n"] += 1
+            if sent["n"] > 1 and self.default_interval > 0:  # a redirect is one more request to a host
+                same = request.url.host == sent["host"]
+                try:
+                    await self._slot(sent["key"] if same else request.url.host)
+                except HostPaused as e:
+                    raise httpx.ConnectError(str(e), request=request) from e
         try:
             allowed = await self.robots.allowed(str(request.url))
         except RobotsUnreachable as e:
@@ -300,8 +311,10 @@ class Crawler:
                 await self._fetch(row, host)
             except rawstore.DiskFull:
                 self.stopping.set()
-            except Exception:
+            except Exception as e:
                 log.exception("request %s failed inside the crawler", row["id"])
+                # Without this the row would stay leased and be fetched again without end.
+                await self._not_sent(row, f"crawler: {type(e).__name__}", retry=row["attempts"] < MAX_ATTEMPTS)
 
     async def _fetch(self, row: asyncpg.Record, host: str) -> None:
         started = datetime.now(UTC)
@@ -319,7 +332,8 @@ class Crawler:
             else:
                 async with (
                     asyncio.timeout(TOTAL_TIMEOUT),
-                    self._client(host).stream("GET", row["url"], headers=extra) as r,
+                    self._client(host).stream("GET", row["url"], headers=extra, extensions={
+                        SENT_MARK: {"n": 0, "key": host, "host": urlsplit(row["url"]).hostname}}) as r,
                 ):
                     status, headers, final_url = r.status_code, r.headers, str(r.url)
                     chunks = []

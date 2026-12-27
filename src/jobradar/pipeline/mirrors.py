@@ -16,11 +16,12 @@ import asyncpg
 
 from .. import db
 
-GLOBAL_ID_KINDS = ["ashby", "greenhouse", "personio", "recruitee", "teamtailor"]
+GLOBAL_ID_KINDS = ["ashby", "greenhouse", "personio", "recruitee", "teamtailor", "teamtailor_site"]
 
 FIND = """
 WITH n AS (
-  SELECT j.source_id, s.kind, count(*) AS jobs FROM jobs j JOIN sources s ON s.id=j.source_id
+  SELECT j.source_id, replace(s.kind, '_site', '') AS kind, count(*) AS jobs
+  FROM jobs j JOIN sources s ON s.id=j.source_id
   WHERE j.is_open AND s.kind = ANY($1) AND s.status <> 'disabled' GROUP BY 1, 2),
 shared AS (
   SELECT a.source_id AS keep, b.source_id AS mirror, count(*) AS jobs

@@ -15,6 +15,7 @@ from protego import Protego
 from ..config import settings
 
 Wait = Callable[[], Awaitable[None]]
+ROBOTS_MARK = "jobradar_robots"
 UNREACHABLE_TTL = 60.0  # seconds before a robots.txt that gave no usable answer is asked for again
 
 
@@ -33,7 +34,7 @@ _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}", re.I)  # "Disa
 def only_rules(body: str) -> str:
     """The lines a crawler reads. Comments go, because they often hold a name and an address.
     Some hosts answer with a web page, so lines with tags and contact lines go too."""
-    lines = (line.split("#", 1)[0].strip() for line in body.splitlines())
+    lines = (line.split("#", 1)[0].strip() for line in body.lstrip("\ufeff").splitlines())
     return "\n".join(line for line in lines
                      if re.match(r"[A-Za-z][A-Za-z -]{2,24}:", line) and not _ADDRESS.search(line)
                      and not re.search(r"<\w|tel:|^(?:tel|phone|fax|mobil|e-?mail)", line, re.I))
@@ -59,7 +60,10 @@ class Robots:
             if wait:  # robots.txt counts against the host's rate limit like any other request
                 await wait()
             try:
-                r = await self.client.get(host + "/robots.txt", follow_redirects=True)
+                # The mark goes along with redirects, so the crawler's request hook does not ask for
+                # the rules of this host while they are being loaded: it would wait for itself.
+                r = await self.client.get(host + "/robots.txt", follow_redirects=True,
+                                          extensions={ROBOTS_MARK: True})
                 status = r.status_code
                 body = r.text[:500_000].replace("\x00", "") if r.status_code == 200 else ""
             except httpx.HTTPError:

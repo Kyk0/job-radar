@@ -4,7 +4,8 @@ Definition: a duplicate is the same ad published more than once for the same pla
 
 Two open jobs are a pair if they have the same normalised title and
   same_text   within one source: identical normalised text (300+ characters), same location and
-              same department (chains put the store number there: another store is another job)
+              same department (chains put the store number there: another store is another job).
+              Two different requisition ids on one board are two openings, even with equal texts
   same_text   between sources: identical text (600+ characters) and a matching location. The company
               name does not have to match: groups publish one ad on the boards of several
               subsidiaries, and 600 identical characters are better evidence than a name
@@ -46,7 +47,7 @@ MAX_DISTANCE = 3
 JOBS_SQL = """
 SELECT j.id, j.source_id, s.company_id, j.title_norm, j.location_norm, j.country, j.desc_hash,
        coalesce(lower(j.department), '') AS department,
-       j.simhash, length(j.description) AS chars
+       j.simhash, length(j.description) AS chars, coalesce(j.requisition_id, '') AS requisition
 FROM jobs j JOIN sources s ON s.id=j.source_id
 WHERE j.is_open AND j.desc_hash IS NOT NULL AND j.title_norm <> ''
 ORDER BY j.id
@@ -78,13 +79,19 @@ def location_matches(x: Job, y: Job) -> bool:
     return a == b or bool(a and b and (a <= b or b <= a))
 
 
+def other_opening(x: Job, y: Job) -> bool:
+    """One board gave both ads a requisition id, and the ids differ."""
+    return bool(x["source_id"] == y["source_id"] and x["requisition"] and y["requisition"]
+                and x["requisition"] != y["requisition"])
+
+
 def exact_pairs(jobs: Iterable[Job]) -> tuple[list[Pair], list[Job]]:
     """Pairs with identical text, and one representative per group of identical jobs."""
-    groups: dict[tuple[str, str], dict[tuple[int, str, str], list[Job]]] = defaultdict(
+    groups: dict[tuple[str, str], dict[tuple[int, str, str, str], list[Job]]] = defaultdict(
         lambda: defaultdict(list))
     for j in jobs:
         groups[j["title_norm"], j["desc_hash"]][
-            j["source_id"], j["location_norm"], j["department"]].append(j)
+            j["source_id"], j["location_norm"], j["department"], j["requisition"]].append(j)
     pairs: list[Pair] = []
     reps: list[Job] = []
     for cells in groups.values():
@@ -145,7 +152,7 @@ def near_candidates(jobs: Iterable[Job], company: Mapping[int, int]) -> list[tup
         for i, x in enumerate(group[:200]):  # a guard against a degenerate board
             for y in group[i + 1 : 200]:
                 distance = ((x["simhash"] ^ y["simhash"]) & (2**64 - 1)).bit_count()
-                if x["desc_hash"] != y["desc_hash"] and distance <= MAX_DISTANCE:
+                if x["desc_hash"] != y["desc_hash"] and distance <= MAX_DISTANCE and not other_opening(x, y):
                     found[x["id"], y["id"]] = (x, y, distance)
     return list(found.values())
 

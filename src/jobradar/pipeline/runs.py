@@ -33,9 +33,12 @@ def today_key() -> str:
 async def enqueue_live(pool: asyncpg.Pool, run_id: int, limit: int | None = None,
                        kinds: list[str] | None = None) -> int:
     rows = await pool.fetch(
+        # Known and new boards take turns, the longest unread first. On a host too slow for one day
+        # (Workable) both groups move on; all other hosts are read completely anyway.
         "SELECT id, kind, token, host_key, config, needs_js FROM sources "
         "WHERE status IN ('active','candidate') AND ($2::text[] IS NULL OR kind = ANY($2)) "
-        "ORDER BY (status='active') DESC, id LIMIT $1", limit, kinds)
+        "ORDER BY row_number() OVER (PARTITION BY kind, status ORDER BY last_ok_at NULLS FIRST, id), "
+        "status, id LIMIT $1", limit, kinds)
     reqs: list[dict[str, Any]] = []
     for s in rows:
         platform = PLATFORMS.get(s["kind"])
@@ -88,8 +91,11 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
             SELECT req.*, cap.n, cap.captured_at, cap.first_captured_at, cap.bad_parse,
               cap.complete, coalesce(det.bad_detail, 0) AS bad_detail,
               coalesce(cnt.jobs, 0) AS jobs,
-              (SELECT p.job_count FROM source_snapshots p WHERE p.source_id=req.source_id
-                AND p.origin='live' AND p.run_id<>$1 ORDER BY snapshot_date DESC LIMIT 1) AS prev
+              -- The larger of the last two days: a sudden small list must hold for three days in a
+              -- row before it is believed and closes jobs.
+              (SELECT max(p.job_count) FROM (SELECT job_count FROM source_snapshots
+                WHERE source_id=req.source_id AND origin='live' AND run_id<>$1
+                ORDER BY snapshot_date DESC LIMIT 2) p) AS prev
             FROM req LEFT JOIN cap USING (source_id) LEFT JOIN det USING (source_id)
             LEFT JOIN cnt USING (source_id)
             """, run_id)
@@ -133,7 +139,12 @@ async def finalize_sources(pool: asyncpg.Pool, run_id: int) -> dict[str, int]:
             FROM fin, runs r WHERE r.id=$1 AND s.id=fin.source_id AND open_reqs=0 AND NOT no_time
               AND (coalesce(fin.n,0)=0 OR fin.bad_parse>0)
             """, run_id)
-    return {"closed": int(closed.split()[-1])}
+        # Nobody can apply on a board that is gone. A board that blocks us or was dropped is not read any
+        # more, so its jobs are not known to be open; closed_at stays empty, because we did not see it.
+        gone = await c.execute(
+            "UPDATE jobs j SET is_open=false, closed_at=CASE WHEN s.status_reason='http 404' THEN now() END "
+            "FROM sources s WHERE s.id=j.source_id AND j.is_open AND s.status IN ('dead','blocked','disabled')")
+    return {"closed": int(closed.split()[-1]), "closed_with_board": int(gone.split()[-1])}
 
 
 async def skip_rest(pool: asyncpg.Pool, run_id: int) -> int:

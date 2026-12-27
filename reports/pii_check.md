@@ -74,5 +74,5 @@ In raw pages the rules also hit things that are no contact data: parts of icon d
 * Founders, managers named in company portraits, authors of quotes, photographers and doctors on hospital pages were not a target and are still there.
 * Names inside file names of photos and inside links of raw pages, if the text beside them no longer has the name.
 * Phone numbers of companies in raw pages, and any spelling of a number or address that neither the rules nor the scan know. Each of the last three scans found a few new spellings.
-* The git history: commit 94ee2f6 has six phone numbers from real adverts in tests/test_text.py. The present files do not.
+* The git history had six phone numbers from real adverts in an old test. They were replaced by made-up ones on 27 December.
 * The reader was the same AI agent that wrote the rules. A second reader could find more.

@@ -11,10 +11,10 @@ All numbers, with the query behind each of them, are in [RESULTS.md](RESULTS.md)
 
 | Measured on 27 December 2026 | |
 |---|--:|
-| Open jobs, live / unique | 428,690 / 421,288 |
-| Company boards with open jobs | 18,736 |
+| Open jobs, live / unique | 427,923 / 422,213 |
+| Company boards with open jobs | 18,687 |
 | Own career pages with a tested parser | 223, of them 184 written by the parser agent |
-| Requests that succeeded, without 404/410 | 99.94 % (86.20 % if 404/410 count as failures) |
+| Requests that succeeded, without 404/410 | 99.79 % (86.20 % if 404/410 count as failures) |
 | History from web archives | 14 months, 42,768 jobs |
 | Reposted jobs in a sample of 1,036 boards | 3.45 % |
 

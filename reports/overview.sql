@@ -36,6 +36,15 @@ SELECT count(*) AS sent, count(*) FILTER (WHERE q.status='done') AS ok,
          /nullif(count(*) FILTER (WHERE coalesce(q.http_status,0) NOT IN (404,410)),0),2) AS ok_pct_without_404
 FROM requests q JOIN runs r ON r.id=q.run_id WHERE r.kind='live' AND q.status IN ('done','failed');
 
+\echo '3a. The same with requests that ended as "time budget" after an error answer counted as failures. This is the headline rate'
+WITH q AS (SELECT q.id, q.status, q.http_status, (SELECT coalesce(a.http_status::text, a.error) FROM request_attempts a
+             WHERE a.request_id=q.id ORDER BY a.id DESC LIMIT 1) AS last
+           FROM requests q JOIN runs r ON r.id=q.run_id WHERE r.kind='live'),
+n AS (SELECT count(*) FILTER (WHERE status='done') AS ok,
+             count(*) FILTER (WHERE status='failed' AND coalesce(http_status,0) NOT IN (404,410)) AS failed,
+             count(*) FILTER (WHERE status='skipped' AND last IS NOT NULL) AS gave_up_after_error FROM q)
+SELECT *, round(100.0*ok/(ok+failed+gave_up_after_error),2) AS ok_pct FROM n;
+
 \echo '3b. Live HTTP attempts by result'
 SELECT coalesce(a.http_status::text, 'no answer') AS result, count(*) AS attempts
 FROM request_attempts a JOIN requests q ON q.id=a.request_id JOIN runs r ON r.id=q.run_id

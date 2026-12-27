@@ -55,5 +55,12 @@ Dates in the database are UTC. Work started on the evening of 2026-12-25 local t
   Workers come from a fork server now, closing the browser has a time limit, and `tests/test_browser_close.py` covers it.
 - Ashby and Greenhouse board names from Common Crawl differ in upper and lower case (`Acme`, `acme`), but both open the
   same board. 80 boards and 1,704 open jobs were counted twice until 27 December. `pipeline/mirrors.py` drops them now.
-- robots.txt lines with `@` (such as `Disallow: /@user/`) were lost when stored until 26 December. The full files are read
-  again with the next daily crawl; after that the requests already sent have to be compared with them.
+- robots.txt lines with `@` (such as `Disallow: /@user/`) were lost when stored until 26 December.
+- An independent review on 27 December found these errors, all fixed the same day with a test in
+  `tests/test_review_findings.py`: a robots.txt that redirects on its own host stopped that host; jobs of a vanished board
+  stayed open; two bad days closed a board (now a much smaller list must hold for three days); unread Workable boards never got
+  a turn; ads with different requisition numbers were merged; an error after a download was retried without end; a redirect did
+  not take a time slot; robots.txt files with a byte order mark lost their first line.
+- robots.txt lines with `@`: checked in the same review. No logged request or redirect target has `@` in its address, so
+  none of them broke such a rule.
+- 50 boards with a test or demo name were removed (`excluded_boards.csv`). Some may show real ads, but we cannot tell.

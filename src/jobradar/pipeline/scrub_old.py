@@ -181,7 +181,11 @@ async def delete_old(pool: asyncpg.Pool) -> Counter[str]:
 
 def _clean_page(path: Path) -> bool:
     body = path.read_bytes()
-    clean = pii_body.clean_body(body)
+    try:
+        clean = pii_body.clean_body(body)
+    except pii_body.NotText:  # a PDF advert saved as .html: it cannot be checked
+        path.unlink()
+        return True
     if clean == body:
         return False
     tmp = path.with_name(path.name + ".tmp")

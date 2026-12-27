@@ -229,12 +229,14 @@ def report() -> None:
             out.append(f"| {where} | {kind} | {n:,} | {state[where]['with_hits'][kind]:,} | {j['judged']} | {j['real']} |")
     out += ["", *seen["hit_notes"], "", "## 2. Samples that were read", "",
             "The reader saw every place of a text with an @, a long number or a capitalised word that is a first name or no "
-            "common word, with its surroundings. Text without any of these was not read. The reader was the AI agent that wrote "
+            "common word, with its surroundings. In raw files only names with a first name of the list were shown, and very long "
+            "files were cut. Text without any of these was not read. The reader was the AI agent that wrote "
             "the cleaning, not a second person.", "",
             "| Sample | Emails | Phones | Names of contacts, recruiters, managers | Names of other people |", "|---|--:|--:|--:|--:|"]
     for s in seen["samples"]:
         out.append(f"| {s['name']} | {s['email']} | {s['phone']} | {s['contact']} | {s['other']} |")
-    out += ["", "Estimate for all data, from the last sample of each kind:", ""]
+    out += ["", "Share with contact data left, from the last sample of each kind. Only the plain sample estimates all descriptions. "
+            "The other two take about the same number from every platform, so small platforms weigh more than in the data:", ""]
     for s in seen["samples"]:
         if s.get("final"):
             out.append(f"* {s['name']}: contact data left in {_share(s['any_contact'], s['read'])}.")

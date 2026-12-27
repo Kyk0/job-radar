@@ -292,7 +292,7 @@ def test_an_at_sign_that_is_no_address(text: str) -> None:
     "Πληροφορίες : 210-8123412 Η", "-📞920 12 355 Mats", "kontorschef 0346-512 93. Facklig", "Tel. 040 - 720 12 661 per Mail",
     "via 06-48123141of stuur een mail", "contacter au 460 8123 si tu", "[name removed]: 930 12 71 Firma", "CV al: 5563512909",
     "[name removed] (02219128412237).", "via jane@x.example en 0657412377", "salgsleder kari muster 40512133", "contáctanos al 5563512909",
-    "[phone removed] 140 12 90 / [phone removed]", "+[phone removed] / 933 5123 Mail: x", "Tel: 087-1812385Contact", "WhatsApp: 015140512804Gehalt",
+    "[phone removed] 140 12 90 / [phone removed]", "+[phone removed] / 933 5123 Mail: x", "Tel: 087-1812385Contact", "WhatsApp: 015140512804Gehalt", "WhatsApp: 0160-12309912ÜBER",
     "kontakttālruni:24412189.", "puhelimitse 044 044 7123 tai", "Contact No: 087 7712588", "Ph# 7276512477 |", "Kids 651.12.72.02 Kids", "Kari Muster 97123649 (om"])
 def test_phone_numbers_in_odd_spellings(text: str) -> None:
     assert "[phone removed]" in pii.scrub(text)
@@ -307,9 +307,9 @@ def test_numbers_that_are_no_phones(text: str) -> None:
 
 def test_numbers_only_the_finished_body_shows() -> None:
     page = ('<a href="https://Tell:06 - 11121517">x</a><script>self.push([1,"\\"href\\":\\"tel: 2722 691-512\\""])</script>'
-            '<script>x({telephone:"38 12 72 72",id:"38127273",phone:38127274})</script><p class="Paragraph SCXW161234937">telt</p>')
+            '<script>y("Tel: <a href=\\"tel:\\">0170 1812920<\\/a>")</script><script>x({telephone:"38 12 72 72",id:"38127273",phone:38127274})</script><p class="Paragraph SCXW161234937">telt</p>')
     done = pii_body.clean_body(page.encode()).decode()
-    assert "1112" not in done and "691" not in done and "38 12" not in done
+    assert "1112" not in done and "691" not in done and "1812920" not in done and "38 12" not in done
     assert "38127273" in done and "38127274" in done and "SCXW161234937" in done
 
 

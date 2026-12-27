@@ -715,7 +715,7 @@ _LAST = tuple(re.compile(p, re.I) for p in (
     rf"(?P<a>\b(?:tell?(?:to)?|sms|callto|whatsapp|telefax|fax|telefon|phone|mobile|mobil)\.?(?::|%3a)\s{{0,2}}/{{0,2}}(?:%20)?)(?P<n>{_NUM})(?![\w%])",
     # {\\"mobileNumber\\":\\"02861 1234 567\\"}, telephone:"38 12 34 56"; never a number without quotes, that is an id
     rf"(?P<a>(?:phone|telephone|mobile|fax|tel)(?:_?(?:number|nr|display|short))?\\*[\"']?\s?:\s?\[?\\*[\"'])(?P<n>{_NUM})(?=\\*[\"'])",
-    rf"(?P<a>(?:phone|tel)[\w-]{{0,20}}\\*[\"'][^<>]{{0,80}}>(?:\s{{0,9}}</\w{{1,9}}>)?\s{{0,40}})(?P<n>{_NUM})(?=\s{{0,40}}<)",
+    rf"(?P<a>(?:phone|tel)[\w-]{{0,20}}:?\\*[\"'][^<>]{{0,80}}>(?:\s{{0,9}}</\w{{1,9}}>)?\s{{0,40}})(?P<n>{_NUM})(?=\s{{0,40}}<)",
     r"(?P<a>\btitle=\\*[\"'])(?P<n>\+?\d[\d ()/-]{7,16}\d)(?=\\*[\"'])",
     r"(?P<a>)(?P<n>&#43;\d[\d ()/-]{6,18}\d)(?!\d)"))
 

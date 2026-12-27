@@ -177,7 +177,7 @@ def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
 _ODD_PHONES = tuple(re.compile(p) for p in (
     r"(?:📞|📱|☎️?|\b[Pp]h ?#)\s{0,2}(?P<n>\+?\d(?:[ -]?\d){7,13})(?!\d)",
     r"(?:\bvia|\bop|\b[Bb]el|\b[Tt]el\.?:?)\s{1,3}(?P<n>0\d(?:[ -]?\d){8})(?=[^\W\d_])",  # "06-12345678of stuur een mail"
-    r"[Ww]hats\s?[Aa]pp\b[^\w\n+]{1,6}(?P<n>0\d{9,12})(?!\d)",
+    r"[Ww]hats\s?[Aa]pp\b[^\w\n+]{1,6}(?P<n>0\d{2,4}[ /-]?\d{6,9})(?!\d)",
     r"\[phone removed\] ?/? ?(?P<n>\d{3} \d\d \d\d|\d{3} \d{4})(?=\s?(?:/|,|\||E?-?[Mm]ail|\[|$))",  # the second of two numbers
     r"(?<![\w-])(?P<n>[2-9]\d\d-(?:\d{7}|\d{3}-\d{5}))(?![\w-])",
     r"[α-ωά-ώ]\s?:\s?(?P<n>2\d{2,3}\s?-?\s?\d{6,7})(?!\d)",

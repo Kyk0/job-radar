@@ -1,0 +1,200 @@
+{
+ "hits": {
+  "descriptions": {
+   "email": {
+    "judged": 543,
+    "real": 0
+   },
+   "email without ending": {
+    "judged": 32,
+    "real": 0
+   },
+   "email spelled out": {
+    "judged": 211,
+    "real": 0
+   },
+   "phone, local": {
+    "judged": 60,
+    "real": 0
+   },
+   "phone, near": {
+    "judged": 30,
+    "real": 0
+   },
+   "phone, certain": {
+    "judged": 1,
+    "real": 0
+   }
+  },
+  "raw files": {
+   "email": {
+    "judged": 33,
+    "real": 0
+   },
+   "email without ending": {
+    "judged": 48,
+    "real": 0
+   },
+   "email spelled out": {
+    "judged": 214,
+    "real": 0
+   },
+   "contact link": {
+    "judged": 4,
+    "real": 0
+   },
+   "@ of a file or package": {
+    "judged": 40,
+    "real": 0
+   },
+   "phone, certain": {
+    "judged": 25,
+    "real": 0
+   },
+   "phone, near": {
+    "judged": 60,
+    "real": 0
+   }
+  },
+  "short columns": {
+   "email": {
+    "judged": 2,
+    "real": 0
+   },
+   "email spelled out": {
+    "judged": 2,
+    "real": 0
+   },
+   "phone, near": {
+    "judged": 53,
+    "real": 0
+   },
+   "phone, certain": {
+    "judged": 8,
+    "real": 0
+   },
+   "@ of a file or package": {
+    "judged": 1,
+    "real": 0
+   }
+  }
+ },
+ "hit_notes": [
+  "Besides these samples, every distinct number that stands beside a word like phone, call or contact, or starts with a plus, was judged (1 in the descriptions, 94 in the raw files).",
+  "This list showed three mobile numbers of contact persons in two raw files. They were removed after it. The hits were judged in that scan; the counts above are from the next one, after the removal.",
+  "Raw emails: judged were the 33 hits with something before the @ that could be a mailbox. They are the author line of an open-source script (15 files), a masked captcha text, a booking page of a company, code and a key.",
+  "The other raw email hits are style sheets, script names and sentences like “we only write from @company.example”. In the descriptions all 543 are of the last kind or names of social media accounts.",
+  "The 210 descriptions with a spelled-out address show one security mailbox of a company. One company in the source register has a job mailbox as its name.",
+  "Numbers of companies are still there in at least 15 raw files: switchboards, hotlines and fax numbers in footers and scripts."
+ ],
+ "samples": [
+  {
+   "name": "300 descriptions at random, before the last rules (seed 5; the view did not yet mark national phone numbers)",
+   "email": 0,
+   "phone": 0,
+   "contact": 1,
+   "other": "not counted"
+  },
+  {
+   "name": "183 descriptions by platform and language, before (seed 5; the view did not yet mark national phone numbers)",
+   "email": 0,
+   "phone": 0,
+   "contact": 3,
+   "other": "not counted"
+  },
+  {
+   "name": "110 raw files by platform, before (seed 5; the view did not yet mark national phone numbers)",
+   "email": 0,
+   "phone": 0,
+   "contact": 6,
+   "other": "not counted"
+  },
+  {
+   "name": "300 descriptions at random (seed 9)",
+   "email": 0,
+   "phone": 0,
+   "contact": 0,
+   "other": 8
+  },
+  {
+   "name": "185 descriptions by platform and language (seed 9)",
+   "email": 1,
+   "phone": 0,
+   "contact": 2,
+   "other": 4
+  },
+  {
+   "name": "110 raw files by platform (seed 9)",
+   "email": 0,
+   "phone": 0,
+   "contact": 3,
+   "other": 10
+  },
+  {
+   "name": "300 descriptions at random (seed 23)",
+   "email": 0,
+   "phone": 0,
+   "contact": 2,
+   "other": 9
+  },
+  {
+   "name": "177 descriptions by platform and language (seed 23)",
+   "email": 0,
+   "phone": 0,
+   "contact": 1,
+   "other": 5
+  },
+  {
+   "name": "110 raw files by platform (seed 23)",
+   "email": 0,
+   "phone": 0,
+   "contact": 3,
+   "other": 8
+  },
+  {
+   "name": "300 descriptions at random, final rules (seed 31)",
+   "email": 0,
+   "phone": 0,
+   "contact": 1,
+   "other": 12,
+   "final": true,
+   "any_contact": 1,
+   "read": 300
+  },
+  {
+   "name": "177 descriptions by platform and language, final rules (seed 31)",
+   "email": 0,
+   "phone": 0,
+   "contact": 2,
+   "other": 4,
+   "final": true,
+   "any_contact": 2,
+   "read": 177
+  },
+  {
+   "name": "110 raw files by platform, final rules (seed 31)",
+   "email": 0,
+   "phone": 0,
+   "contact": 4,
+   "other": 7,
+   "final": true,
+   "any_contact": 4,
+   "read": 110
+  }
+ ],
+ "parity": [
+  "After each pass over the raw files every stored capture was parsed again and compared with the parse of the file it replaced. In the last full pass 52,367 captures were read and the 1,082 whose file had changed were compared: 0 different jobs. The later change of two files was checked in the same way: 0 different.",
+  "",
+  "Both sides of this comparison go through the present rules, so a title or place that a rule damages in both would not show. Such damage was looked for by counting the marks: 6 jobs have “[phone removed]” inside a place (a postcode or a street) and 1 old title has “[name removed]”. Their originals are gone.",
+  "",
+  "In raw pages the rules also hit things that are no contact data: parts of icon drawings, coordinates and labels of contact forms. The parsers do not read these."
+ ],
+ "left": [
+  "* **The data is not free of names.** What the reader still found are mostly first names of recruiters, team leads or colleagues in running text (“… will contact you within 2 days”), and now and then a full name in a rare language.",
+  "* Founders, managers named in company portraits, authors of quotes, photographers and doctors on hospital pages were not a target and are still there.",
+  "* Names inside file names of photos and inside links of raw pages, if the text beside them no longer has the name.",
+  "* Phone numbers of companies in raw pages, and any spelling of a number or address that neither the rules nor the scan know. Each of the last three scans found a few new spellings.",
+  "* The git history: commit 94ee2f6 has six phone numbers from real adverts in tests/test_text.py. The present files do not.",
+  "* The reader was the same AI agent that wrote the rules. A second reader could find more."
+ ]
+}

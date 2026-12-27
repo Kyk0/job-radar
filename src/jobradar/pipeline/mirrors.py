@@ -1,6 +1,6 @@
 """Find boards that are a second address of another board and drop them.
 
-On Personio, Recruitee and Teamtailor a job id is unique on the whole platform, and one company can
+On Ashby, Greenhouse, Personio, Recruitee and Teamtailor a job id is unique on the whole platform, and one company can
 have several addresses (acme.jobs.personio.de and .com, a renamed board, a regional sub-board).
 Rule: if every open job of board B also exists under the same id on board A of the same platform,
 B adds nothing. B is disabled and its copies are deleted, so companies and jobs are not counted twice.
@@ -16,7 +16,7 @@ import asyncpg
 
 from .. import db
 
-GLOBAL_ID_KINDS = ["personio", "recruitee", "teamtailor"]
+GLOBAL_ID_KINDS = ["ashby", "greenhouse", "personio", "recruitee", "teamtailor"]
 
 FIND = """
 WITH n AS (

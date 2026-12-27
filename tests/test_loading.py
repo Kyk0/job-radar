@@ -231,6 +231,16 @@ async def test_equal_boards_keep_the_older_source(pool: Any) -> None:
     assert await pool.fetchval("SELECT array_agg(DISTINCT source_id) FROM jobs") == [a]
 
 
+async def test_two_spellings_of_one_ashby_board_count_once(pool: Any) -> None:
+    a, b = [await add_source(pool, "ashby", t) for t in ("Acme", "acme")]
+    for s in (a, b):
+        await pool.execute(
+            "INSERT INTO jobs(source_id, external_id, title, title_norm, url, is_open, seen_live, "
+            "first_seen_at, last_seen_at) VALUES ($1,'u1','Cook','cook','http://x.test/1',true,true,now(),now())", s)
+    assert await drop_mirrors(pool) == {"mirrors": 1, "copies_deleted": 1}
+    assert await pool.fetchval("SELECT array_agg(source_id) FROM jobs") == [a]
+
+
 async def test_data_the_database_refuses_becomes_an_error(pool: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """One bad capture must neither stop the others nor keep the parser running forever."""
     source = await add_source(pool)

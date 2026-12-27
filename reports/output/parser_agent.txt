@@ -1,0 +1,291 @@
+CREATE VIEW
+CREATE VIEW
+1. Sites attempted by the agent and the result
+ attempted | accepted | not_accepted | accepted_pct | attempts 
+-----------+----------+--------------+--------------+----------
+       284 |      220 |           64 |         77.5 |      416
+
+2. Why the other sites were not accepted (last attempt)
+                                                reason                                                | sites |                                                                                                                                                                                                                                                                                                                                       names                                                                                                                                                                                                                                                                                                                                        
+------------------------------------------------------------------------------------------------------+-------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ agent: the saved pages hold no list of jobs                                                          |    47 | aldi_nord_de, apleona_com, bela_de, bernmobil_ch, bertelsmann_stiftung_de, bvg_de, bvl_group_de, cellnex_com, deutsche_tiernahrung_de, diehl_com, dolphindrilling_no, esbnetworks_ie, euromedia_cz, exlibris_ch, feneberg_de, gerresheimer_com, gfo_online_de, grifols_com, gruposolverde_pt, hochtief_de, hyposalzburg_at, imec_be, jysk_com, kbc_com, kempower_com, kofola_cz, lups_ch, macgregor_com, messefrankfurt_com, mm_holz_com, mobotix_com, msg_group, norma_fr, nra_lv, oez_cz, oldworldind_com, palfinger_com, qt_io, renta_com, rolls_royce_com, scandichotelsgroup_com, spolchemie_cz, topocentras_lt, verbund_com, vilniausviesasistransportas_lt, wild_de, wsy_lt
+ rejected: train: ['detail_title']; holdout: []                                                       |     3 | dna_fi, ivu_de, schneiderkreuznach_com
+ rejected: train: []; holdout: ['no_detail']                                                          |     3 | agmis_com, altum_lv, bergbauernmilch_de
+ rejected: train: ['no_detail']; holdout: ['no_detail']                                               |     2 | primo_com, vlmedia_cz
+ rejected: train: ['detail_exception', 'listing_title']; holdout: ['detail_exception', 'listing_title |     1 | infomaniak_com
+ rejected: train: ['detail_title']; holdout: ['detail_title']                                         |     1 | llu_lv
+ rejected: train: ['listing_recall', 'no_detail']; holdout: ['listing_recall', 'no_detail']           |     1 | vilniausbaldai_lt
+ rejected: train: ['listing_recall']; holdout: ['listing_recall']                                     |     1 | comarch_pl
+ rejected: train: ['same_text']; holdout: []                                                          |     1 | brax_com
+ rejected: train: []; holdout: ['detail_text']                                                        |     1 | ldz_lv
+ rejected: train: []; holdout: ['detail_title']                                                       |     1 | finieris_lv
+ rejected: train: []; holdout: ['listing_title']                                                      |     1 | rheingas_de
+ rejected: train: []; holdout: ['same_text']                                                          |     1 | pst_lt
+
+3. Where the accepted sites are now
+                          fate                           | sites |                                                                                                                                                           names                                                                                                                                                            
+---------------------------------------------------------+-------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 1 active with the agent's parser                        |   184 | 
+ 2 active, but the generic parser passes too and is used |    10 | 
+ 3 dropped: a hiring platform serves the page            |    19 | bbtgruppe_de, desigual_com, enelgreenpower_com, futterhaus_de, getlinkgroup_com, heller_biz, ipsen_de, kid_no, kirchhoff_automotive_de, marien_hospital_wesel_de, meiller_com, mobility_siemens_com, prosegur_com, sense_org_uk, siemens_com, siemens_energy_com, siemensgamesa_com, sozialwerk_st_georg_de, tkmsgroup_com
+ 4 dropped: job board, staffing agency or wrong list     |     3 | meinfriseur_tophair_com, trenkwalder_at, zelmotor_com
+ 5 dropped: terms of use ban automated access            |     2 | business_feverup_com, discovercars_com
+ 7 same list page as another company, used once          |     2 | mogo_finance, vilkyskiu_lt
+
+4. Attempts needed until the first accepted version
+ attempts_needed | sites 
+-----------------+-------
+               1 |   205
+               2 |     5
+               4 |     4
+               6 |     4
+               7 |     2
+
+5. Attempts by rules version and status, and cost
+              agent               | attempts | sites | accepted | rejected | error | cost_usd 
+----------------------------------+----------+-------+----------+----------+-------+----------
+ llm, harness 2         |       88 |    60 |       33 |       55 |     0 |    14.27
+ llm, harness 3         |      274 |   230 |      170 |      102 |     2 |    50.31
+ llm, harness 3, repair |        5 |     5 |        5 |        0 |     0 |     0.49
+ llm                           |       49 |    30 |       17 |       29 |     3 |     7.56
+                                  |      416 |   284 |      225 |      186 |     5 |    72.64
+
+6. Test of the file in use now, on pages the agent never had
+ parser  |  kind   | sources | passed | failed | no_unseen_page | job_pages | job_pages_right |    checked_from     
+---------+---------+---------+--------+--------+----------------+-----------+-----------------+---------------------
+ agent   | holdout |     184 |    184 |      0 |              0 |       553 |             553 | 2026-12-26 19:00:03
+ agent   | live    |     184 |    106 |      0 |             78 |       744 |             742 | 2026-12-26 19:00:04
+ generic | holdout |      39 |     39 |      0 |              0 |       283 |             283 | 2026-12-26 19:00:20
+ generic | live    |      39 |     27 |      0 |             12 |       146 |             146 | 2026-12-26 19:00:20
+
+7. Pages shared by training and test, compared by SHA-256 (must be 0), and active sources without a check (must be 0)
+ checks_with_shared_pages | sources_without_check | pages_left_out_as_already_seen 
+--------------------------+-----------------------+--------------------------------
+                        0 |                     0 |                              0
+
+8. Held-back job pages per agent parser
+ job_pages | parsers 
+-----------+---------
+         1 |      26
+         2 |      38
+         3 |      29
+         4 |      91
+
+9. Files that differ from the accepted attempt
+     site     | accepted_attempt 
+--------------+------------------
+ bluorbank_lv |                1
+
+10. Parsers the agent repaired after a failure in the real crawl
+         site          | attempt |  status  | passes_now | held_back_pages 
+-----------------------+---------+----------+------------+-----------------
+ bnpparibas_ch         |       2 | accepted | t          | 2
+ hse_ie                |       2 | accepted | t          | 3
+ immanuelalbertinen_de |       2 | accepted | t          | 1
+ omrin_nl              |       2 | accepted | t          | 1
+ stradini_lv           |       5 | accepted | t          | 1
+
+11. Playwright: result of the second look at pages without jobs in plain HTML
+    outcome     | sites 
+----------------+-------
+ no_job_list    |   683
+ no_career_link |   171
+ candidate      |    34
+ platform       |     7
+ too_few_jobs   |     6
+
+12. Playwright: active sources that need it
+ parser  | sources | list_readable_on_last_test | jobs_on_first_list_pages 
+---------+---------+----------------------------+--------------------------
+ agent   |      22 |                         22 |                     1118
+ generic |       7 |                          7 |                      201
+         |      29 |                         29 |                     1319
+
+13. Every active agent parser
+                 site                 | attempt | train_pages | held_back | held_back_ok | reference | live | live_ok |     file     
+--------------------------------------+---------+-------------+-----------+--------------+-----------+------+---------+--------------
+ 1und1_net                            |       1 |           3 | 1         | 1            | h1        |      |         | d4eee9ee2193
+ adast_cz                             |       1 |           4 | 2         | 2            | h1        |      |         | 9fd2adb320f6
+ agrostroj_cz                         |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | 9ef5187d623b
+ ajpower_lv                           |       1 |           4 | 3         | 3            | h1        |      |         | 4663bd4e5589
+ akerbp_com                           |       1 |           5 | 4         | 4            | h1        | 3    | 3       | da3c88d2e7ea
+ akesoholding_cz                      |       1 |           6 | 4         | 4            | h1        | 10   | 10      | e283b779fd38
+ altechna_com                         |       1 |           5 | 2         | 2            | h1        |      |         | 7d1ae5e9ba14
+ aristeksystems_com                   |       1 |           3 | 2         | 2            | h1        |      |         | 631b2bb9a3af
+ arri_com                             |       1 |           3 | 1         | 1            | h1        | 1    | 1       | bd5660a27691
+ atcomp_cz                            |       1 |           5 | 3         | 3            | h2/h3     |      |         | f1d2177965a6
+ avionexpress_aero                    |       1 |           3 | 1         | 1            | h1        |      |         | 2d8d32d52584
+ ayesa_com                            |       1 |           5 | 2         | 2            | h2/h3     | 10   | 10      | 8e6968711002
+ baatraining_com                      |       1 |           3 | 1         | 1            | h1        |      |         | 70421129cfad
+ ban_lv                               |       1 |           3 | 2         | 2            | h1        |      |         | 35eddd8edeb5
+ bayernland_de                        |       1 |           5 | 4         | 4            | h1        | 7    | 7       | 14ef1cfe5d2f
+ beetroot_se                          |       1 |           3 | 1         | 1            | h1        |      |         | d729b9eda54b
+ bembe_de                             |       2 |           5 | 4         | 4            | jsonld    | 10   | 10      | d2987985e7d4
+ billa_at                             |       1 |           5 | 4         | 4            | jsonld    | 2    | 2       | 5d2f0ea40599
+ billerud_com                         |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 1674c0d826eb
+ binder_connector_de                  |       1 |           4 | 2         | 2            | jsonld    | 10   | 10      | d32c0cf700ea
+ binderholz_com                       |       1 |           5 | 4         | 4            | h1        | 10   | 10      | cdac4465fd7f
+ bird_com                             |       1 |           3 | 2         | 2            | h1        |      |         | 87892b88ffaf
+ bks_at                               |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | 7bf017b90e98
+ bks_de                               |       1 |           5 | 3         | 3            | h1        | 4    | 4       | f65092b36b9b
+ blg_logistics_com                    |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 0239c98c6151
+ bluorbank_lv                         |       1 |           3 | 2         | 2            | h1        |      |         | f14c731a15dc
+ bnpparibas_ch                        |       2 |           4 | 2         | 2            | h1        | 1    | 1       | a83a07f6c44f
+ boeckmann_com                        |       1 |           4 | 3         | 3            | h1        |      |         | f3a3c1e32b0f
+ bohemia_net                          |       1 |           3 | 2         | 2            | h1        |      |         | 029b7e3d10bd
+ bohle_gruppe_com                     |       1 |           5 | 3         | 3            | jsonld    | 10   | 10      | 1442a4d13485
+ bolt_eu                              |       1 |           6 | 3         | 3            | h1        | 10   | 10      | 7ed0546a6ba1
+ borsig_de                            |       1 |           5 | 4         | 4            | h1        | 10   | 10      | fe523331e6d1
+ carrefour_ro                         |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | e65a67390ae8
+ cars_mclaren_com                     |       1 |           5 | 4         | 4            | h1        | 2    | 2       | 137339b39320
+ cbrain_com                           |       1 |           5 | 4         | 4            | jsonld    |      |         | 7381b0378447
+ cetin_cz                             |       1 |           5 | 4         | 4            | h1        | 2    | 2       | 447a86ce7163
+ clarebout_com                        |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | 1b32db0bffc5
+ cognition_solutions_com              |       1 |           5 | 3         | 3            | h1        |      |         | 2a69a396848b
+ cukrovaryttd_cz                      |       1 |           5 | 4         | 4            | h1        | 3    | 3       | 3c2b6150c231
+ cusanus_traegergesellschaft_trier_de |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 07ee2587693e
+ diamo_cz                             |       1 |           5 | 4         | 4            | h1        |      |         | d9b1d5a0f3a8
+ displate_com                         |       1 |           5 | 4         | 4            | h2/h3     | 7    | 7       | dd02b8e94498
+ doppstadt_com                        |       1 |           3 | 1         | 1            | link text |      |         | 43f3b433e340
+ dorsch_de                            |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | b84f895dbc2a
+ doxis_com                            |       1 |           5 | 4         | 4            | h1        | 9    | 9       | f2157046ae54
+ drmax_eu                             |       1 |           5 | 4         | 4            | h2/h3     | 8    | 8       | 60c8c1156d30
+ eleving_com                          |       1 |           3 | 2         | 2            | h1        | 10   | 10      | 35e3c7e8e6e1
+ elogic_co                            |       1 |           6 | 4         | 4            | jsonld    | 6    | 6       | 3851f868df79
+ enreach_com                          |       1 |           5 | 4         | 4            | jsonld    | 6    | 6       | f21324f13aca
+ es_nttdata_com                       |       1 |           5 | 4         | 4            | h1        | 2    | 2       | a5edb7b1da6b
+ espace_aubade_fr                     |       1 |           5 | 4         | 4            | h1        | 2    | 2       | d43162e73798
+ europlant_biz                        |       1 |           5 | 4         | 4            | h1        |      |         | 04e489545121
+ evs_com                              |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 16cea366cfc7
+ fides_cz                             |       1 |           5 | 4         | 4            | h1        |      |         | 05f3080711cd
+ flixbus_com                          |       1 |           4 | 2         | 2            | h1        |      |         | 9063d5a5afbe
+ franziskuswerk_de                    |       1 |           5 | 4         | 4            | h1        |      |         | bd764255b067
+ fritzmeier_de                        |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | bb24d9cc8ba2
+ frontier_co_uk                       |       1 |           3 | 1         | 1            | jsonld    | 10   | 10      | 162d2e351e72
+ gedia_de                             |       1 |           5 | 4         | 4            | h1        | 2    | 2       | a6e640b45ea2
+ geofit_fr                            |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 176e5c2dae04
+ gfm_at                               |       1 |           3 | 2         | 2            | h2/h3     |      |         | c5a6e1da8170
+ gipo_ch                              |       1 |           5 | 4         | 4            | jsonld    | 8    | 8       | 026a074ec9cd
+ gizeh_online_de                      |       1 |           5 | 4         | 4            | h1        |      |         | 7a92c2e50d9e
+ grindeks_com                         |       6 |           4 | 2         | 2            | jsonld    |      |         | cf2dc50cd3d0
+ guettlerlogistik_de                  |       1 |           4 | 3         | 3            | h2/h3     |      |         | 7a37017432c8
+ gustavo_gusto_de                     |       1 |           5 | 2         | 2            | title     | 10   | 10      | fe35a0cdddf0
+ haribo_com                           |       1 |           5 | 4         | 4            | h1        | 4    | 4       | 8935838027a2
+ haut_ai                              |       1 |           3 | 1         | 1            | jsonld    |      |         | 81a0beeba6dd
+ heinrich_schmid_com                  |       1 |           5 | 4         | 4            | h1        | 2    | 2       | 7b2af18e04d1
+ heluz_cz                             |       1 |           5 | 3         | 3            | h1        | 6    | 6       | 10f226a06999
+ herma_de                             |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | 0a68b1e870c2
+ hodapp_de                            |       1 |           5 | 4         | 4            | h1        |      |         | babdfed0905e
+ hse_ie                               |       2 |           7 | 3         | 3            | h1        | 10   | 10      | ce47f74b9cf6
+ hsm_eu                               |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 3def38ac71f6
+ humana_lt                            |       1 |           4 | 2         | 2            | h1        |      |         | 9162e53a731d
+ hutni_montaze_com                    |       1 |           5 | 4         | 4            | h1        | 1    | 1       | 95465400287b
+ hyundai_motor_cz                     |       1 |           3 | 1         | 1            | h1        |      |         | fd028b12d38f
+ icomtransport_cz                     |       1 |           3 | 2         | 2            | h1        |      |         | 8811ac51f1fe
+ ideal_versicherung_de                |       1 |           3 | 2         | 2            | h1        |      |         | 99f527694d0f
+ idodo_cz                             |       1 |           4 | 3         | 3            | h1        |      |         | 2e22a3d8b9fe
+ ilgigante_net                        |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 83da9c8e4735
+ immanuelalbertinen_de                |       2 |           4 | 1         | 1            | h1        |      |         | ac17b83aa81e
+ infologic_copilote_fr                |       1 |           3 | 1         | 1            | h1        |      |         | bd6101c39f88
+ interfood_com                        |       1 |           5 | 3         | 3            | h1        | 6    | 6       | 631d0a628711
+ irado_nl                             |       1 |           5 | 4         | 4            | h1        | 6    | 6       | 38dc3a813ceb
+ italpolvigilanza_it                  |       1 |           3 | 1         | 1            | h1        |      |         | fef240f1b366
+ itzehoer_de                          |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | f68719837948
+ keliuprieziura_lt                    |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 9bd4e25e455a
+ kgs_lv                               |       4 |           5 | 3         | 3            | h1        |      |         | 15aa856b5e95
+ kindlustusest_ee                     |       1 |           4 | 2         | 2            | h1        |      |         | 02368ef89186
+ klf_web_de                           |       1 |           4 | 2         | 2            | h1        | 10   | 10      | ecc0b02d171a
+ knaustabbert_de                      |       1 |           5 | 4         | 4            | h1        | 10   | 10      | aeb84f89fd06
+ koekjesvanhellema_nl                 |       1 |           4 | 2         | 2            | jsonld    |      |         | cd9899e7669b
+ koma_modular_cz                      |       1 |           5 | 4         | 4            | h1        |      |         | 822c34d4f260
+ kpm_berlin_com                       |       2 |           4 | 3         | 3            | h2/h3     |      |         | 75e2eb33018f
+ kursana_de                           |       1 |           5 | 3         | 3            | jsonld    |      |         | 928c4c68f653
+ kzcr_eu                              |       1 |           5 | 3         | 3            | h1        |      |         | 3bdb61046d25
+ lely_com                             |       1 |           5 | 4         | 4            | jsonld    | 4    | 4       | a7ba8f2661f7
+ lemminkainen_no                      |       1 |           5 | 4         | 4            | jsonld    | 4    | 4       | 29ceaa7ba1a5
+ leserkreis_de                        |       1 |           3 | 2         | 2            | h1        |      |         | 478a246aa131
+ librabank_ro                         |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 41843f527dec
+ lw_online_de                         |       1 |           4 | 2         | 2            | h2/h3     |      |         | 30ab9735ae0a
+ madonasslimnica_lv                   |       7 |           3 | 1         | 1            | title     | 2    | 2       | a8c2d357db2d
+ makita_de                            |       1 |           4 | 3         | 3            | h1        |      |         | b7401fa7e7de
+ mego_lv                              |       1 |           5 | 4         | 4            | h2/h3     | 10   | 10      | 0d1a6bbe80e6
+ metrostav_cz                         |       2 |           6 | 4         | 4            | h1        | 10   | 10      | 41115e445f87
+ metzler_com                          |       1 |           5 | 4         | 4            | h1        | 3    | 3       | 33867aa543a6
+ miesnieks_lv                         |       1 |           3 | 2         | 2            | h1        |      |         | 1b1e893f5684
+ mikrotik_com                         |       1 |           3 | 1         | 1            | h1        |      |         | 0ed428a4fe48
+ milk_lt                              |       1 |           5 | 4         | 4            | h2/h3     | 10   | 10      | a465eed3016f
+ mtxgroup_cz                          |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 9e7da3b8f066
+ mvv_de                               |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | 411e8c808714
+ nanoavionics_com                     |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 078e923d3326
+ nardiniklinikum_de                   |       1 |           6 | 4         | 4            | h1        | 4    | 4       | 8076b8bb6083
+ noah_com                             |       1 |           5 | 4         | 4            | h1        | 1    | 1       | 835fb97296b5
+ nordcurrent_com                      |       1 |           5 | 4         | 4            | h1        | 1    | 1       | 7674e2aed51a
+ norfa_lt                             |       1 |           5 | 4         | 4            | h1        | 10   | 8       | 78bbf12a7f7b
+ oberlausitz_kliniken_de              |       1 |           5 | 4         | 4            | h1        | 10   | 10      | a08ce1575668
+ olainfarm_lv                         |       6 |           3 | 1         | 1            | h2/h3     |      |         | 6dc0d9deffc9
+ omrin_nl                             |       2 |           4 | 1         | 1            | h1        |      |         | 003ddb3e597b
+ onlystack_com                        |       1 |           4 | 3         | 3            | h1        |      |         | 9a2414e3233a
+ original_wagner_de                   |       1 |           5 | 4         | 4            | h1        | 9    | 9       | 3c0cf38ac5d7
+ orthomol_com                         |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 4cf72e17f2d2
+ ovb_de                               |       1 |           4 | 2         | 2            | jsonld    |      |         | 7df631162d06
+ perstorp_com                         |       1 |           5 | 4         | 4            | h1        | 3    | 3       | 6606fa2f3495
+ pierret_net                          |       1 |           4 | 3         | 3            | h1        |      |         | 4c7f551c71e7
+ pininfarina_it                       |       1 |           4 | 2         | 2            | h1        |      |         | b466e7fdd0e3
+ pkb_ch                               |       1 |           3 | 1         | 1            | h1        | 3    | 3       | a213f3fd4034
+ planetel_it                          |       1 |           5 | 4         | 4            | h1        |      |         | 41a649a4f3ec
+ playrix_com                          |       1 |           4 | 3         | 3            | h2/h3     |      |         | 4ab281278b1f
+ post_lt                              |       1 |           5 | 4         | 4            | h1        | 2    | 2       | 05f36d49ba34
+ prayon_com                           |       1 |           5 | 4         | 4            | h1        | 1    | 1       | bc23d9ba898d
+ pzu_pl                               |       1 |           3 | 1         | 1            | h1        | 1    | 1       | cca2b45a4530
+ q_loc_com                            |       1 |           4 | 2         | 2            | h2/h3     |      |         | 900a0138fde2
+ ratiodata_de                         |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 995600d61a94
+ rdn_lv                               |       1 |           3 | 2         | 2            | h1        |      |         | cad9518d79d6
+ rigasnami_lv                         |       7 |           4 | 2         | 2            | link text |      |         | 8c6a1b880d33
+ roeben_com                           |       1 |           3 | 2         | 2            | jsonld    |      |         | ebddd30d1141
+ rsu_lv                               |       6 |           8 | 1         | 1            | h1        | 10   | 10      | 2a949a998b87
+ saftehnika_com                       |       1 |           3 | 1         | 1            | h2/h3     |      |         | 6614e99c2fd8
+ sallinggroup_com                     |       1 |           5 | 4         | 4            | h1        | 2    | 2       | f89793440b09
+ salz_ch                              |       1 |           5 | 4         | 4            | h1        |      |         | 769c1b1b9a22
+ salzwerke_de                         |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | cb656485b14c
+ schulz_st                            |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | f2af906ad397
+ seas_sk                              |       1 |           5 | 4         | 4            | h1        | 1    | 1       | d487bd11c985
+ sehne_de                             |       1 |           6 | 4         | 4            | jsonld    | 10   | 10      | af7db44319f5
+ seznam_cz                            |       1 |           5 | 3         | 3            | jsonld    | 10   | 10      | 84824acaf00b
+ sh_elektrodraht_de                   |       1 |           3 | 2         | 2            | h1        |      |         | 781ce2130dfb
+ siplace_com                          |       1 |           5 | 3         | 3            | h1        |      |         | f06701efebab
+ sk_nipponsteel_com                   |       1 |           4 | 3         | 3            | h1        |      |         | 880156383caa
+ skaylink_lt                          |       6 |           3 | 2         | 2            | jsonld    |      |         | b99f9e334c7b
+ skoda_auto_com                       |       1 |           3 | 1         | 1            | h1        |      |         | 422650d86f2e
+ skoda_js_cz                          |       1 |           5 | 4         | 4            | h1        | 2    | 2       | 0844ed4ea8b7
+ skodagroup_com                       |       1 |           5 | 4         | 4            | h1        | 2    | 2       | f6fe45f43bd7
+ slimnica_daugavpils_lv               |       1 |           3 | 2         | 2            | h2/h3     |      |         | 690715d949fa
+ smelte_lt                            |       1 |           3 | 1         | 1            | h1        |      |         | 7189806c8ede
+ spinner_eu_com                       |       2 |           5 | 4         | 4            | jsonld    | 10   | 10      | 10256592bf73
+ stacc_ee                             |       1 |           3 | 1         | 1            | h1        |      |         | 2c913101f937
+ stadtwerke_muenster_de               |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 692a7c59a7bd
+ stahlwerk_thueringen_de              |       1 |           5 | 3         | 3            | h1        | 1    | 1       | 938b851a4811
+ stallergenesgreer_com                |       1 |           5 | 4         | 4            | h1        | 7    | 7       | 89e49f4c7b92
+ steil_de                             |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 5d37bad38468
+ stradini_lv                          |       5 |          10 | 1         | 1            | h1        | 10   | 10      | 5b0519b2437c
+ sunfinance_group                     |       1 |           5 | 4         | 4            | h1        |      |         | e0472b2a7753
+ swu_de                               |       1 |           5 | 4         | 4            | jsonld    | 6    | 6       | 3c64492eb860
+ taprogge_de                          |       1 |           3 | 1         | 1            | h1        |      |         | 25137cf0688c
+ teliacompany_com                     |       1 |           5 | 4         | 4            | h1        | 2    | 2       | 0440d7fe09ae
+ tgw_group_com                        |       1 |           5 | 4         | 4            | jsonld    | 10   | 10      | 1d5200d47f61
+ thoeni_com                           |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 83406f5578ad
+ tiger_coatings_com                   |       1 |           5 | 2         | 2            | jsonld    | 10   | 10      | 7d579c83bc9f
+ toppartika_lv                        |       4 |           7 | 2         | 2            | h1        | 10   | 10      | 3f222ce69929
+ tournaire_fr                         |       1 |           5 | 3         | 3            | h1        |      |         | d3c45866ebac
+ upb_lv                               |       4 |           4 | 2         | 2            | h1        | 5    | 5       | 6ebbd0f9d414
+ vanleeuwen_com                       |       1 |           3 | 1         | 1            | jsonld    |      |         | a43a1ac1da9e
+ vanoord_com                          |       1 |           5 | 3         | 3            | jsonld    | 2    | 2       | b506f2825177
+ vdk_be                               |       1 |           5 | 3         | 3            | h1        | 10   | 10      | 6bd684238032
+ videoton_hu                          |       1 |           5 | 4         | 4            | h2/h3     | 10   | 10      | 091bc32ec6bd
+ vlantana_eu                          |       1 |           3 | 2         | 2            | h1        |      |         | 8599da43e084
+ vtg_de                               |       1 |           4 | 3         | 3            | jsonld    | 5    | 5       | 2f3ba658157b
+ vu_lt                                |       1 |           5 | 4         | 4            | h1        | 1    | 1       | c0b99c6bb6f6
+ web_fosfa_cz                         |       1 |           5 | 4         | 4            | h1        |      |         | a6ae9f9da5d5
+ wiesbauer_at                         |       1 |           4 | 3         | 3            | h1        |      |         | 899cd722f53f
+ zabbix_com                           |       1 |           3 | 2         | 2            | h1        |      |         | 1805b7a4a3cd
+ zpienas_lt                           |       1 |           5 | 4         | 4            | h1        | 10   | 10      | 60ad0fb4bfae
+

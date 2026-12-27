@@ -7,6 +7,10 @@ SELECT count(*) AS open_jobs, count(DISTINCT j.source_id) AS boards_with_open_jo
        count(DISTINCT j.desc_hash) AS different_texts
 FROM jobs j JOIN sources s ON s.id=j.source_id WHERE j.is_open;
 
+\echo '1c. Open jobs left when every duplicate group counts once'
+SELECT count(*) AS open_jobs, count(DISTINCT coalesce(dup_group,-id)) AS unique_jobs,
+       count(*)-count(DISTINCT coalesce(dup_group,-id)) AS surplus FROM jobs WHERE is_open;
+
 \echo '1a. A company with two boards has two rows above. The same count by cleaned company name:'
 SELECT count(DISTINCT c.name_norm) AS different_company_names FROM jobs j JOIN sources s ON s.id=j.source_id
 JOIN companies c ON c.id=s.company_id WHERE j.is_open;
@@ -41,6 +45,26 @@ WHERE r.kind='live' GROUP BY 1 ORDER BY 2 DESC;
 SELECT q.status, q.error, count(*) FROM requests q JOIN runs r ON r.id=q.run_id
 WHERE r.kind='live' AND q.status NOT IN ('done','failed') GROUP BY 1,2 ORDER BY 3 DESC;
 
+\echo '3d. Each run: requests by result'
+SELECT r.run_key, count(*) FILTER (WHERE q.status='done') AS ok,
+       count(*) FILTER (WHERE q.status='failed' AND q.http_status IN (404,410)) AS not_found,
+       count(*) FILTER (WHERE q.status='failed' AND coalesce(q.http_status,0) NOT IN (404,410)) AS failed,
+       count(*) FILTER (WHERE q.status='skipped' AND q.error='time budget') AS out_of_time,
+       round(extract(epoch FROM max(q.finished_at) FILTER (WHERE q.status='done')
+         - min(q.finished_at) FILTER (WHERE q.status='done'))/3600,2) AS hours_first_to_last_answer
+FROM requests q JOIN runs r ON r.id=q.run_id WHERE r.kind='live' GROUP BY 1 ORDER BY 1;
+
+\echo '3e. Failed live requests that are not 404 or 410, by last error'
+SELECT coalesce(q.http_status::text,'no answer') AS status, left(q.error,40) AS error, count(*)
+FROM requests q JOIN runs r ON r.id=q.run_id WHERE r.kind='live' AND q.status='failed'
+AND coalesce(q.http_status,0) NOT IN (404,410) GROUP BY 1,2 ORDER BY 3 DESC;
+
+\echo '3f. Last full run per host group: requests answered and time from first to last'
+SELECT CASE WHEN s.kind='career_page' THEN 'career pages' ELSE q.host_key END AS host_group, count(*) AS answered,
+       (max(q.finished_at)-min(q.finished_at))::interval(0) AS span
+FROM requests q JOIN runs r ON r.id=q.run_id JOIN sources s ON s.id=q.source_id
+WHERE r.run_key='live:2026-12-27' AND q.status IN ('done','failed') GROUP BY 1 ORDER BY 2 DESC;
+
 \echo '4. Time of the live run per host group (first to last request)'
 SELECT CASE WHEN s.kind='career_page' THEN 'career pages' ELSE q.host_key END AS host_group,
        count(*) AS requests, min(a.started_at)::timestamp(0) AS first, max(a.started_at)::timestamp(0) AS last,
@@ -55,11 +79,7 @@ SELECT CASE WHEN parser LIKE 'site:%' THEN 'written by the agent' ELSE 'generic 
        sum((SELECT count(*) FROM jobs j WHERE j.source_id=s.id AND j.is_open)) AS open_jobs
 FROM sources s WHERE kind='career_page' AND status='active' GROUP BY 1;
 
-\echo '5b. Parser agent: sites tried, sites with an accepted parser, attempts'
-SELECT count(DISTINCT site) AS sites_tried, count(DISTINCT site) FILTER (WHERE status='accepted') AS sites_accepted,
-       count(*) AS attempts, count(*) FILTER (WHERE status='accepted') AS accepted,
-       count(*) FILTER (WHERE status='rejected') AS rejected, count(*) FILTER (WHERE status='error') AS error
-FROM parser_attempts;
+-- The parser agent has its own report: reports/parser_agent.sql
 
 \echo '6. Age of open jobs in days, from the publish date the platform gives'
 SELECT count(*) AS open_jobs, count(published_at) AS with_date,

@@ -1,0 +1,90 @@
+1. Requests to the archive (skipped = other pages of a company whose first page was not the full list)
+ status  |              error              | count 
+---------+---------------------------------+-------
+ done    |                                 |  5648
+ skipped | listing is not complete         |   383
+ skipped | no jobs on two pages            |   249
+ skipped | collection stopped by the owner |     1
+(4 rows)
+
+2. Archived pages by platform and parse result
+    kind    | page_type | pages |  ok  | no_jobs | errors | waiting | full_list | job_rows 
+------------+-----------+-------+------+---------+--------+---------+-----------+----------
+ ashby      | feed      |     3 |    3 |       0 |      0 |       0 |         3 |       96
+ ashby      | listing   |   669 |  616 |      20 |     33 |       0 |       636 |    11130
+ greenhouse | feed      |     1 |    1 |       0 |      0 |       0 |         1 |       54
+ greenhouse | listing   |  1949 | 1801 |     148 |      0 |       0 |      1888 |    25388
+ lever      | feed      |     4 |    0 |       0 |      4 |       0 |         0 |         
+ lever_eu   | listing   |   178 |  170 |       8 |      0 |       0 |       178 |     5322
+ personio   | listing   |   669 |  610 |      59 |      0 |       0 |       584 |     4888
+ recruitee  | listing   |  1912 | 1824 |      86 |      2 |       0 |      1909 |    28562
+ teamtailor | listing   |   263 |  246 |      17 |      0 |       0 |       233 |     1863
+(9 rows)
+
+3. Parse errors
+   kind    | page_type |                              error                              | count 
+-----------+-----------+-----------------------------------------------------------------+-------
+ ashby     | listing   | ParseError: no job board in the page data                       |    33
+ lever     | feed      | ParseError: not JSON: Expecting value: line 1 column 1 (char 0) |     4
+ recruitee | listing   | ParseError: no PublicApp data on the page                       |     2
+(3 rows)
+
+4. Companies by number of archived list days (any list / full lists with at least one job)
+ days | companies_any | companies_full 
+------+---------------+----------------
+    0 |             0 |            129
+    1 |            57 |             23
+    2 |            80 |             56
+    3 |           352 |            339
+    4 |           204 |            187
+    5 |           128 |            108
+    6 |            73 |             81
+    7 |            47 |             52
+    8 |           257 |            225
+    9 |             4 |              3
+   10 |             1 |              1
+   11 |             1 |              0
+(12 rows)
+
+5. Companies with 3 or more full list days: archive only / archive and live together
+ archive_only | with_live 
+--------------+-----------
+          996 |      1036
+(1 row)
+
+6. Months covered (month of the capture date)
+  month  | list_days | companies | full_lists | jobs_seen 
+---------+-----------+-----------+------------+-----------
+ 2025-11 |       287 |       287 |        277 |      3229
+ 2025-12 |       270 |       270 |        262 |      3345
+ 2026-01 |       374 |       374 |        370 |      4909
+ 2026-02 |       479 |       479 |        472 |      6561
+ 2026-03 |       453 |       453 |        440 |      5940
+ 2026-04 |       492 |       492 |        487 |      6277
+ 2026-05 |       412 |       412 |        407 |      5993
+ 2026-06 |       423 |       423 |        410 |      6262
+ 2026-07 |       385 |       385 |        379 |      4714
+ 2026-08 |       406 |       406 |        394 |      6075
+ 2026-09 |       374 |       374 |        365 |      4948
+ 2026-10 |       403 |       403 |        385 |      5854
+ 2026-11 |       381 |       381 |        367 |      5141
+ 2026-12 |       470 |       470 |        417 |      7699
+(14 rows)
+
+7. Jobs known from archives
+ jobs  | also_live | with_text | with_publish_date 
+-------+-----------+-----------+-------------------
+ 42768 |      9605 |     23760 |             25656
+(1 row)
+
+8. Jobs seen both in an archive and live: is the text the same?
+    kind    | jobs_in_both | text_on_both_sides | same_text_in_a_copy 
+------------+--------------+--------------------+---------------------
+ ashby      |         1104 |                 38 |                  30
+ greenhouse |         3734 |                294 |                 131
+ lever_eu   |          615 |                  0 |                   0
+ personio   |          650 |                  0 |                   0
+ recruitee  |         3180 |               3157 |                2503
+ teamtailor |          322 |                  0 |                   0
+(6 rows)
+

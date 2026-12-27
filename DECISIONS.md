@@ -30,11 +30,17 @@ Dates in the database are UTC. Work started on the evening of 2026-12-25 local t
 - Unpausing the daily DAG made Airflow start yesterday's missed slot at once, with yesterday's date as run key.
   It ran for about one minute (711 answered requests, all with their true capture time). The answers were moved to
   today's run, the requests stay in the log under `live:2026-12-26:second-start`. The run key is now the real start date.
-- Workable has no published rate limit. At 1 request/s its first 429 came after about 530 requests, so its floor is
-  2.5 s per request (`migrations/0002_host_floor.sql`).
+- Workable has no published rate limit. At 1 request/s its first 429 came after about 530 requests, so its floor was
+  2.5 s per request (`migrations/0002_host_floor.sql`). The quota over a longer time is about 50 requests in 10 minutes, so
+  the floor is 12 s now (`0050_workable_floor.sql`). Reading all its boards once takes more than a day.
 - robots.txt is checked for redirect targets as well (added in the evening; 40 redirects to another host came before it).
-- Personal data: names are searched only near contact data or contact words. Removing every name would also remove
-  company, product and city names. Bodies are cleaned before they are saved; the hash is that of the cleaned body.
+- Personal data: names are removed after a contact label, beside contact data, before a role, and wherever the same name
+  appears again in the advert. Removing every name would also remove company, product and city names. Bodies are cleaned
+  before they are saved; the hash is that of the cleaned body. Some names remain: `reports/pii_check.md`.
+- The first cleaning rules were not enough. A second check with other patterns found addresses and phone numbers in saved
+  pages, so all old files were cleaned again and the originals deleted after a comparison of the parsed jobs.
+- Six phone numbers from real adverts were in an old version of a test. The local git history was rewritten once before
+  the first upload to replace them with made-up numbers. Commit dates, authors and messages did not change.
 - The daily crawl has a budget of 4 hours. Known boards come first, boards never read come after them. What does not fit
   is marked "time budget" and tried the next day. Only Workable needs more than that.
 - Closing a run counted snapshots with one subquery per board. That was fine for 50 boards and did not finish in
@@ -44,3 +50,10 @@ Dates in the database are UTC. Work started on the evening of 2026-12-25 local t
 - Run 1 (`live:2026-12-26`) was stopped by the owner. Its `finished_at` is the time of its last request, not the later
   time at which the row was closed.
 - Docker is not used on this machine. Only the CI file describes a PostgreSQL service container; CI has not run yet.
+- The first full Airflow run hung for 47 minutes after its time budget was over. Forked parse workers had a copy of the
+  pipe of the Playwright helper, so the helper never saw its input close. It was closed by hand and the run went on.
+  Workers come from a fork server now, closing the browser has a time limit, and `tests/test_browser_close.py` covers it.
+- Ashby and Greenhouse board names from Common Crawl differ in upper and lower case (`Acme`, `acme`), but both open the
+  same board. 80 boards and 1,704 open jobs were counted twice until 27 December. `pipeline/mirrors.py` drops them now.
+- robots.txt lines with `@` (such as `Disallow: /@user/`) were lost when stored until 26 December. The full files are read
+  again with the next daily crawl; after that the requests already sent have to be compared with them.

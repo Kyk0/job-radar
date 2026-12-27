@@ -1,7 +1,21 @@
 # History from web archives and reposts
 
-**Status: method and limits are final. The result numbers are computed again after the stored pages are parsed once more
-(removal of personal data changes text hashes).** Every result is the output of a saved query:
+Results of 27 December 2026, after the removal of personal data and a new parse of all stored pages. The full output is in
+`reports/output/reposts.txt` and `reports/output/coverage_archive.txt`.
+
+| Result | Value |
+|---|--:|
+| Archive pages loaded, none failed | 5,648 |
+| Boards / jobs seen in them | 1,207 / 42,768 |
+| Months with captures (November 2025 to December 2026) | 14 |
+| Pages that could not be parsed | 39 |
+| Boards with 3 or more full lists (the repost sample) | 1,036 |
+| Jobs in the sample / of them seen to leave | 44,471 / 31,148 |
+| Reposted jobs | 1,536 = 3.45 % of all, 4.93 % of those that left |
+| Reopened under the same id, all platforms | 1,047 jobs, 2.35 % |
+| New id with the same text, Recruitee only | 396 of 14,389 jobs |
+
+Every result is the output of a saved query:
 
 | Question | Command |
 |---|---|
@@ -58,7 +72,7 @@ The rules are in `src/jobradar/pipeline/reposts.py`, tested with simulated data 
   these pairs on their own line. Even an equal text can be a second vacancy of the same kind; the pages cannot tell.
 - The archived job pages that could settle many "text unknown" pairs were found in the index but not loaded.
 
-## Check by hand (2026-12-26, before the second parsing)
+## Check by hand (2026-12-26, before the personal data was removed)
 
 - 30 random "new id, same text" pairs, titles, places and word-by-word text differences read by the agent that wrote the
   code: 24 texts were identical and 6 differed in a few words. 29 look like real reposts. One is doubtful: a restaurant chain, where

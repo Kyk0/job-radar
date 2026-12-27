@@ -1,0 +1,190 @@
+1. Companies checked, by outcome
+    outcome     | sites | baltic 
+----------------+-------+--------
+ platform       |  1231 |    116
+ no_career_link |  1155 |    635
+ no_job_list    |   683 |    237
+ blocked        |   452 |    129
+ unreachable    |   424 |    166
+ candidate      |   286 |     58
+ too_few_jobs   |   122 |     33
+ robots         |    40 |      8
+ no_job_pages   |    17 |      2
+ excluded       |     3 |      0
+ error          |     3 |      0
+(11 rows)
+
+2. Hiring platforms found behind career pages
+        platform         | sites | new_sources 
+-------------------------+-------+-------------
+ successfactors          |   210 |           0
+ workday                 |   115 |           0
+ teamio                  |    92 |           0
+ teamtailor (own domain) |    70 |           0
+ job board               |    66 |           0
+ softgarden              |    56 |           0
+ teamtailor              |    45 |          17
+ smartrecruiters         |    41 |           0
+ rexx                    |    37 |           0
+ hrmanager               |    35 |           0
+ oracle                  |    26 |           0
+ reachmee                |    25 |           0
+ phenom                  |    25 |           0
+ erecruiter              |    25 |           0
+ dvinci                  |    24 |           0
+ cornerstone             |    24 |           0
+ greenhouse              |    23 |           0
+ nexxt                   |    17 |           0
+ jobylon                 |    15 |           0
+ b-ite                   |    14 |           0
+ teamdash                |    14 |           0
+ bullhorn                |    14 |           0
+ personio                |    13 |           2
+ recruitee               |    13 |           2
+ umantis                 |    13 |           0
+ emply                   |    13 |           0
+ onlyfy                  |    11 |           0
+ avature                 |    10 |           0
+ workable                |     9 |           0
+ ashby                   |     8 |           0
+ recruitee (own domain)  |     8 |           0
+ lumesse                 |     7 |           0
+ radancy                 |     7 |           0
+ easycruit               |     7 |           0
+ talentsconnect          |     7 |           0
+ talentadore             |     6 |           0
+ webcruiter              |     6 |           0
+ concludis               |     6 |           0
+ beesite                 |     4 |           0
+ bamboohr                |     4 |           0
+ laura                   |     4 |           0
+ icims                   |     4 |           0
+ eightfold               |     3 |           0
+ talentsoft              |     3 |           0
+ onecruiter              |     3 |           0
+ eploy                   |     3 |           0
+ lever                   |     3 |           2
+ helixjobs               |     3 |           0
+ talention               |     3 |           0
+ varbi                   |     3 |           0
+ inrecruiting            |     2 |           0
+ pinpoint                |     2 |           0
+ join                    |     2 |           0
+ beamery                 |     2 |           0
+ lever_eu                |     2 |           0
+ hellowork               |     2 |           0
+ dayforce                |     2 |           0
+ attrax                  |     2 |           0
+ factorial               |     2 |           0
+ rippling                |     1 |           0
+ jobtrain                |     1 |           0
+ homerun                 |     1 |           0
+ ukg                     |     1 |           0
+ reach-ats               |     1 |           0
+ jobadder                |     1 |           0
+ mainder                 |     1 |           0
+ viterbit                |     1 |           0
+ dream.jobs              |     1 |           0
+ 50skills                |     1 |           0
+ cvwarehouse             |     1 |           0
+ datacruit               |     1 |           0
+ comeet                  |     1 |           0
+ traffit                 |     1 |           0
+ paylocity               |     1 |           0
+ talos                   |     1 |           0
+(75 rows)
+
+3. Parser agent: sites tried, sites accepted, attempts
+ sites_tried | accepted_sites | agent_said_no_job_list | failed_sites | attempts | accepted_attempts 
+-------------+----------------+------------------------+--------------+----------+-------------------
+         284 |            220 |                     47 |           17 |      416 |               225
+(1 row)
+
+3b. Attempts by harness version, and what they cost
+              agent               | attempts | sites | accepted | rejected | errors | cost_usd 
+----------------------------------+----------+-------+----------+----------+--------+----------
+ llm, harness 2         |       88 |    60 |       33 |       55 |      0 |    14.27
+ llm, harness 3         |      274 |   230 |      170 |      102 |      2 |    50.31
+ llm, harness 3, repair |        5 |     5 |        5 |        0 |      0 |     0.49
+ llm                           |       49 |    30 |       17 |       29 |      3 |     7.56
+(4 rows)
+
+4. Sites accepted with the generic JSON-LD parser, without an agent
+ generic_sites 
+---------------
+            53
+(1 row)
+
+5. Independent reference used for the parsers of active sources
+ parser  | reference | sites | also_in_sitemap | also_count_on_page | holdout_pages | holdout_ok 
+---------+-----------+-------+-----------------+--------------------+---------------+------------
+ agent   | h1        |   126 |              36 |                  8 |           386 |        386
+ agent   | jsonld    |    38 |               0 |                  2 |           124 |        124
+ agent   | h2/h3     |    15 |               1 |                  0 |            43 |         43
+ agent   | title     |     3 |               0 |                  0 |             4 |          4
+ agent   | link text |     2 |               0 |                  0 |             3 |          3
+ generic | jsonld    |    39 |               0 |                  4 |           138 |        138
+(6 rows)
+
+6. Active career page sources
+ parser  |  status  |                 reason                  | sources | need_playwright 
+---------+----------+-----------------------------------------+---------+-----------------
+ agent   | active   |                                         |     182 |              21
+ agent   | active   | parse error                             |       2 |               1
+ agent   | disabled | excluded: job board of a trade magazine |       1 |               0
+ agent   | disabled | parser withdrawn                        |       1 |               0
+ agent   | disabled | terms of use                            |       2 |               0
+ generic | active   |                                         |      38 |               7
+ generic | active   | failed                                  |       1 |               0
+ generic | disabled | platform: helixjobs                     |       1 |               0
+ generic | disabled | platform: talos                         |       1 |               0
+(9 rows)
+
+7. Open jobs from career pages, by country of the company
+ country | sources | with_jobs | jobs | with_description | with_date 
+---------+---------+-----------+------+------------------+-----------
+         |     223 |       221 | 6422 |             6359 |      3206
+ DE      |      74 |        73 | 2390 |             2386 |       887
+ AT      |      13 |        13 | 1379 |             1377 |      1091
+ CZ      |      28 |        28 |  743 |              743 |       196
+ LV      |      22 |        22 |  331 |              288 |        80
+ LT      |      18 |        18 |  274 |              274 |       105
+ IE      |       2 |         2 |  208 |              208 |       202
+ EE      |       6 |         6 |  148 |              148 |        18
+ NL      |      11 |        11 |  140 |              140 |        84
+ SE      |       5 |         5 |  125 |              125 |        23
+ HU      |       3 |         3 |  121 |              120 |       120
+ GB      |       9 |         9 |  107 |              106 |        84
+ BE      |       6 |         5 |   96 |               93 |        23
+ RO      |       2 |         2 |   79 |               79 |        79
+ FR      |       5 |         5 |   71 |               70 |        64
+ IT      |       4 |         4 |   47 |               47 |        16
+ ES      |       2 |         2 |   35 |               35 |        32
+ CH      |       4 |         4 |   33 |               25 |        24
+ DK      |       2 |         2 |   33 |               33 |        33
+ PL      |       3 |         3 |   24 |               24 |         9
+ NO      |       2 |         2 |   23 |               23 |        23
+ SK      |       2 |         2 |   15 |               15 |        13
+(22 rows)
+
+8. Requests of the search for career pages
+    purpose     | urls |  ok  | skipped_by_policy | failed 
+----------------+------+------+-------------------+--------
+ career_listing | 6276 | 6076 |                64 |    136
+ career_home    | 4909 | 3778 |               386 |    745
+ career_detail  | 2323 | 2282 |                19 |     22
+ career_sitemap |  190 |  188 |                 0 |      2
+ career_terms   |   60 |   58 |                 0 |      2
+ career_page    |   33 |   31 |                 2 |      0
+(6 rows)
+
+9. Terms of use of the sites with an accepted parser
+       result        | count 
+---------------------+-------
+ no terms link found |   163
+ nothing said        |    57
+ not readable        |     4
+ mentioned, no ban   |     3
+ ban                 |     2
+(5 rows)
+

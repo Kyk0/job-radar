@@ -1,0 +1,84 @@
+Null display is "-".
+SELECT 98252
+CREATE INDEX
+ANALYZE
+SELECT 44471
+CREATE INDEX
+ANALYZE
+1. Sample: boards with at least 3 full list days, and their jobs
+ boards | companies | full_list_days | median_days_per_board | jobs  | jobs_seen_to_leave | first_day  |  last_day  
+--------+-----------+----------------+-----------------------+-------+--------------------+------------+------------
+   1036 |      1036 |           6698 |                     6 | 44471 |              31148 | 2025-11-06 | 2026-12-27
+(1 row)
+
+2. Reposted jobs by kind (a job counts once per kind) and share of all jobs of the sample
+             kind              | events | jobs | pct_of_jobs | pct_of_jobs_that_left 
+-------------------------------+--------+------+-------------+-----------------------
+ any kind                      |   1577 | 1536 |        3.45 |                  4.93
+ new_id: exactly the same text |    368 |  368 |        0.83 |                  1.18
+ new_id: nearly the same text  |    123 |  123 |        0.28 |                  0.39
+ new_id_same_text              |    491 |  491 |        1.10 |                  1.58
+ reopened                      |   1086 | 1047 |        2.35 |                  3.36
+(5 rows)
+
+3. By platform
+    kind    | boards | jobs  | jobs_that_left | reopened | new_id_same_text 
+------------+--------+-------+----------------+----------+------------------
+ ashby      |    141 |  7096 |           4538 |      156 |                0
+ greenhouse |    299 | 14239 |          10917 |      280 |               95
+ lever_eu   |     40 |  4360 |           3357 |       96 |                0
+ personio   |    134 |  2993 |           1879 |       83 |                0
+ recruitee  |    358 | 14389 |           9510 |      408 |              396
+ teamtailor |     64 |  1394 |            947 |       24 |                0
+(6 rows)
+
+4. Can the text rule be checked? Jobs that left, by whether we know their text
+    kind    | text_known | text_unknown 
+------------+------------+--------------
+ ashby      |        119 |         4419
+ greenhouse |       4271 |         6646
+ lever_eu   |         51 |         3306
+ personio   |         46 |         1833
+ recruitee  |       9483 |           27
+ teamtailor |         16 |          931
+(6 rows)
+
+5. Same title and place under a new id: weak sign, only the row "same text" is counted as reposts
+     text     | pairs | boards 
+--------------+-------+--------
+ other text   |   472 |    161
+ same text    |   491 |    114
+ text unknown |  1235 |    262
+(3 rows)
+
+6. Concentration: boards with a repost, and share of the five boards with the most
+ boards_with_repost | pct_of_boards | pct_in_top_5 
+--------------------+---------------+--------------
+                417 |          40.3 |         14.4
+(1 row)
+
+7. Months of the full list days of the sample
+  month  | full_list_days | boards 
+---------+----------------+--------
+ 2025-11 |            258 |    258
+ 2025-12 |            242 |    242
+ 2026-01 |            347 |    347
+ 2026-02 |            452 |    452
+ 2026-03 |            419 |    419
+ 2026-04 |            452 |    452
+ 2026-05 |            381 |    381
+ 2026-06 |            390 |    390
+ 2026-07 |            347 |    347
+ 2026-08 |            372 |    372
+ 2026-09 |            333 |    333
+ 2026-10 |            350 |    350
+ 2026-11 |            336 |    336
+ 2026-12 |           2019 |    891
+(14 rows)
+
+8. Days between two full lists of a board (reposts inside such a gap are invisible)
+ quartiles  | longest 
+------------+---------
+ {23,38,71} |     386
+(1 row)
+

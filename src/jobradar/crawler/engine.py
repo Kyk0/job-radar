@@ -43,6 +43,7 @@ MAX_ATTEMPTS = 5
 ROBOTS_ATTEMPTS = 3
 LEASE = timedelta(minutes=5)
 MAX_BODY = 60_000_000
+CLOSE_TIMEOUT = 60
 TOTAL_TIMEOUT = 240.0  # the 45 s read timeout restarts with every byte; this one does not
 MAX_HOST_WAIT = 3600.0  # a host that asks for a longer break is left alone for the rest of the run
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
@@ -166,7 +167,11 @@ class Crawler:
             for client in self.clients:
                 await client.aclose()
             if self.browser:
-                await self.browser.close()
+                try:
+                    async with asyncio.timeout(CLOSE_TIMEOUT):
+                        await self.browser.close()
+                except TimeoutError:
+                    log.warning("the browser did not close in %d s, going on without it", CLOSE_TIMEOUT)
 
     # ---- one host ----
 

@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import multiprocessing
 import os
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -222,7 +223,9 @@ async def parse_pending(
                     finished.clear()
                     await finished.wait()
 
-    with ProcessPoolExecutor(workers, max_tasks_per_child=None) as ex:
+    # Not "fork": a forked worker keeps a copy of every open pipe of the crawler. The browser's helper
+    # process then never sees its input close, and the crawler waits for it forever at the end.
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("forkserver")) as ex:
         last_id = 0
         while True:
             if broken:  # a worker was killed; the pool cannot recover, a restart of the step can

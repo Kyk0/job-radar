@@ -77,7 +77,7 @@ EMAIL = re.compile(
 PERSON_LINK = re.compile(
     r"(?:https?://)?(?:[\w-]+\.)?(?:linkedin\.com/(?:mwlite/)?(?:in|pub)/|xing\.com/(?:profile|people)/|calendly\.com/|"
     r"wa\.me/|api\.whatsapp\.com/send|t\.me/|cal\.com/|meetings(?:-\w+)?\.hubspot\.com/|"
-    r"facebook\.com/profile\.php|join\.skype\.com/invite/|bookings\.cloud\.microsoft/book/)[^\s<>\"'()\[\]]*",
+    r"facebook\.com/profile\.php|join\.skype\.com/invite/|bookings\.cloud\.microsoft/book/)[^\s<>\"'()\[\]\\]*",
     re.I,
 )
 HANDLE = re.compile(
@@ -186,6 +186,7 @@ _LABELS = (
     # en
     r"contacts?|contacting|recruiters?|recruiting|recruitment|hiring manager|line manager|talent|sourcer|"
     r"questions?|queries|enquir\w+|inquir\w+|reach out|get in touch|in touch|apply to|send|speak|talk to|chat with|meet with|"
+    r"interviews?|chat|meet|mentors?|future lead|entretiens?|colloqui\w*|gespräch\w*|gesprek\w*|"
     r"more information|further information|more details|report(?:s|ing)? (?:directly )?to|your manager|regards|sincerely|cheers|"
     r"posted by|interview(?:er)? with|hr|human resources|people partner|consultants?|call|email|e-mail|mail|"
     # de
@@ -211,7 +212,7 @@ _LABELS = (
 LABEL = re.compile(rf"(?<!\w)(?:{_LABELS})(?!\w)", re.I)
 # Words and punctuation that may stand between a label and the name: "contact our recruiter, Jane".
 _FILL = (r"(?:[\s,:;.\-\u2010-\u2015•|/(]|\b(?:our|your|the|a|with|to|is|are|via|through|by|at|on|or|and|me|us|please|directly|"
-         r"head of \w+|manager|partner|person|consultant|advisor|specialist|lead|team|name|"
+         r"head of \w+|manager|partner|person|consultant|advisor|for|this|role|position|job|co-?founders?|founders?|ceo|cto|current|colleagues?|specialist|lead|team|name|"
          r"ist|sind|dich|sie|sich|an|bei|gerne|direkt|frau|herrn?|unsere?r?m?|deine?r?|ihre?r?|zu|und|"
          r"op|met|onze|opnemen|te|nemen|dan|naar|bij|de|het|een|één|van|teamleiders?|teammanager|collega|"
          r"notre|votre|à|avec|auprès|par|m\.|mme|madame|monsieur|"
@@ -219,7 +220,9 @@ _FILL = (r"(?:[\s,:;.\-\u2010-\u2015•|/(]|\b(?:our|your|the|a|with|to|is|are|v
          r"con|nuestr[oa]|nostr[oa]|al|alla|"
          r"is|su|ar|ar mumis|z|s|se|na|pana|panią|pan|pani|paní|pane)\b)")
 TIGHT = re.compile(
-    r"(?<!\w)(?:contact(?:ing|s|ez|er|e|o|ar|persoon)?(?: person)?|recruiter(?:in)?|hiring manager|ansprechpartner(?:in|innen)?|"
+    r"(?<!\w)(?:(?:chats?|calls?|sessions?|interviews?|meetings?|conversations?|meet|engage|entretien|visio|échange|colloquio|call|"
+    r"gespräch|gesprek|presentations?|présentation|intro|mentors?|your manager|dein\w* mentor\w*)(?: (?:with|avec|con|mit|met|by))?|"
+    r"contact(?:ing|s|ez|er|e|o|ar|persoon)?(?: person)?|recruiter(?:in)?|hiring manager|ansprechpartner(?:in|innen)?|"
     r"ansprechperson(?:en)?|kontakt\w*|yhteyshenkil\w+|reach out|in touch|recrut\w+|rekryterare|rekrutterer|rekruter\w*|"
     r"(?:for|with) (?:any )?questions?|questions\?|fragen|vragen|frågor|spørsmål|spørgsmål|talk to|speak (?:to|with)|chat with|"
     r"report(?:s|ing)? (?:directly )?to|regards|grüße\w*|grüßen|cordialement|interlocut\w+|talent (?:acquisition )?partner|"
@@ -299,11 +302,12 @@ _AFTER_COMPANY = re.compile(
     r"Street|St|Avenue|Ave|Road|Rd|Drive|Lane|Boulevard|Blvd|Platz|Plaza|Park|Airport|Center|Centre|Institut\w*|Museum|"
     r"Bank|Hotel\w*|Restaurant\w*|Stadium|Building|Tower|House|Haus|Award|Prize|Method\w*|Act)\b)|[-\s]?(?i:str\.|stra(?:ß|ss)e|weg|"
     r"allee|platz|straat|laan|gatan|vej|gate|ulica|iela|gatvė)\b")
-_BEFORE_COMPANY = re.compile(r"(?:\b(?:San|Santa|South|North|East|West|New|Mount|Lake|Port|Fort|São|Saint|St|Sankt|Los|Las|rue|avenue|place|boulevard|via|calle|ulica|ul\.|al\.|university of|city of|St\.)\s|@|/)$", re.I)
+_BEFORE_COMPANY = re.compile(r"(?:\b(?:\d{4,6}|San|Santa|South|North|East|West|New|Mount|Lake|Port|Fort|São|Saint|St|Sankt|Los|Las|rue|avenue|place|boulevard|via|calle|ulica|ul\.|al\.|university of|city of|St\.)\s|@|/)$", re.I)
 _ROLE_AFTER = re.compile(
     r"[ \t]*[,(|\n\u2010-\u2015-]{1,2}\s*(?:(?:our|onze|unser\w*|notre|vår|dein\w*|senior|sr\.?|lead|head of|corporate|internal|technical|"
-    r"global|director of|vp of|vp|manager|leiter\w*|leitung) ){0,3}(?:recruit\w*|recrut\w*|rekrut\w*|rekryt\w*|hr\b|human resources|"
-    r"talent\w*|people\b|personal\w*|sourcer|team\s?(?:leider|lead|leiter|manager)\w*|ausbild\w*|manager|leiter\w*|chef\b|"
+    r"global|our|my|your|the|del|vp|chief|executive|general|regional|managing|country|current|director of|vp of|vp|manager|leiter\w*|leitung) ){0,3}(?:recruit\w*|recrut\w*|rekrut\w*|rekryt\w*|hr\b|human resources|"
+    r"talent\w*|people\b|personal\w*|sourcer|team\s?(?:leider|lead|leiter|manager)\w*|ausbild\w*|manager|leiter\w*|chef\b|head\b|gründer\w*|kolleg\w*|collega|director\b|direct(?:eur|rice)\b|founder\b|co-?founder|"
+    r"c[etpofmr]o\b|chief\b|"
     r"persoonlijk begeleider|regiomanager|rektor|enhetsleder|avdelingsleder|chargée? de|responsable)", re.I)
 _STREET = re.compile(r"(?:stra(?:ß|ss)e|str|allee|platz|weg|gasse|gata|gatan|vej|straat|laan|plein)$", re.I)
 # Words that make a pair of unknown capitalised words a house, a firm or a job and not a person.
@@ -342,7 +346,7 @@ def _surname_ok(token: str, strict: bool) -> bool:
     _, double, common, top = vocabulary()
     w = _low(token)
     if len(w) < 2:
-        return token.endswith(".")  # an initial
+        return token[:1].isupper()  # an initial
     if w in _ROLE:
         return False
     if w in _SURNAME_WORDS:
@@ -354,6 +358,18 @@ def _surname_ok(token: str, strict: bool) -> bool:
 
 def before_role(text: str, end: int) -> bool:
     return bool(_ROLE_AFTER.match(text, end))
+
+
+_JOIN = r"(?:\s?[,/&+]\s?|\s(?:and|und|or|oder|en|of|óf|et|ou|e|y|o|og|och|eller|ja|tai|i|ir|un|või|a)\s){1,2}"
+_JOIN_AFTER = re.compile(rf"{_JOIN}({_TOKEN})(?![\w-])")
+_JOIN_BEFORE = re.compile(rf"(?<![\w@/-])({_TOKEN}){_JOIN}$")
+
+
+# "Jane from our People team", "Jane (she/her)": only people are introduced like this.
+_PERSON_AFTER = re.compile(
+    r"[ \t]*(?:\((?:she|he|they|sie|er|zij|hij|elle|il|ella)\b|"
+    r"(?:from|in|aus|von|vom|z|ze|från|fra|van|uit|de|du|del|della|dal) (?:(?:our|the|unser\w*|dem|der|ons|onze|het|notre|la|nostro|nuestro|"
+    r"vårt|vores|vårt) )?(?:people|hr|human resources|talent|recruit\w*|recrut\w*|rekrut\w*|personal\w*)\b)", re.I)
 
 
 class _Finder:
@@ -440,6 +456,8 @@ class _Finder:
                 j += 1
             while j > i + 1 and (not toks[j - 1][2][0].isupper() or toks[j - 1][2].endswith(".") and j - i > 2):
                 j -= 1
+            while j > i + 2 and _ORG_WORD.search(toks[j - 1][2]):  # "Joan Doe Försäljningschef"
+                j -= 1
             if j > i + 1:
                 if not self.company(start, toks[j - 1][1]):
                     self.add(start, toks[j - 1][1])
@@ -469,7 +487,11 @@ class _Finder:
     def _single(self, start: int, end: int, sure: bool) -> bool:
         if self.after_label(start):
             return sure or self.before_contact(end)
-        if self.before_contact(end) or sure and self.before_role(end):
+        if self.before_contact(end) or sure and (self.before_role(end) or _PERSON_AFTER.match(self.text, end)):
+            return True
+        # "Uli, Sabine and Maria": two plain first names in a row are people, not places.
+        if sure and any(m and _is_first(m[1])[1] and not m[1].isupper() for m in (
+                _JOIN_AFTER.match(self.text, end), _JOIN_BEFORE.search(self.text, max(0, start - 40), start))):
             return True
         # A line that holds nothing but a first name, as in a signature.
         line_start = self.text.rfind("\n", 0, start) + 1
@@ -520,6 +542,22 @@ class _Finder:
                     toks.pop()
                 self.add(toks[0][0], toks[-1][1])
 
+    def neighbours(self) -> None:
+        """'Jane, Joan and Jack': a first name joined to a name we found, and full names close to it."""
+        known = {(s.start, s.end) for s in self.found}
+        for a, b in _merge([_around(self.text, s.start, s.end, 160, 160, 2, 2) for s in self.found]):
+            self.lists(a, b)
+        queue = [Span(m.start(), m.end(), NAME_MARK) for m in MARK.finditer(self.text) if m[0] == NAME_MARK] + self.found
+        while queue:
+            s = queue.pop()
+            after = _JOIN_AFTER.match(self.text, s.end)
+            before = _JOIN_BEFORE.search(self.text, max(0, s.start - 40), s.start)
+            for start, end in [m.span(1) for m in (after, before) if m]:
+                if (start, end) not in known and _is_first(self.text[start:end])[1] and not self.company(start, end):
+                    known.add((start, end))
+                    self.add(start, end)
+                    queue.append(Span(start, end, NAME_MARK))
+
     def run(self) -> list[Span]:
         for a, b in _windows(self.text, self.contacts):
             self.lists(a, b)
@@ -527,6 +565,7 @@ class _Finder:
             if _worth_a_model(self.text[a:b]):
                 self.models(a, b)
         self.intros()
+        self.neighbours()
         for m in CJK_LABEL.finditer(self.text):
             self.add(m.start(1), m.end(1))
         return self.found

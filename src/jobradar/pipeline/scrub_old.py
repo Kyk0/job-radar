@@ -244,11 +244,13 @@ async def clean_jobs(pool: asyncpg.Pool, workers: int) -> Counter[str]:
                 "location_norm FROM jobs WHERE id>=$1 AND id<$2", low, low + step)]
             new = await loop.run_in_executor(ex, _clean_jobs, rows)
             if new:
+                old = {r[0]: (r[4], r[1]) for r in rows}
                 await pool.executemany(
                     "UPDATE jobs SET title=$2, location_raw=$3, department=$4, description=$5, desc_hash=$6, "
                     "simhash=$7, skills=$8, title_norm=$9, location_norm=$10 "
-                    "WHERE id=$1 AND description IS NOT DISTINCT FROM $11",
-                    [(*n, old) for n in new for old in [next(r[4] for r in rows if r[0] == n[0])]])
+                    # A crawl may have written a newer text since we read the row: then leave it.
+                    "WHERE id=$1 AND description IS NOT DISTINCT FROM $11 AND title=$12",
+                    [(*n, *old[n[0]]) for n in new])
             out.update(jobs=len(rows), jobs_changed=len(new))
 
     with ProcessPoolExecutor(workers) as ex:

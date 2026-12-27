@@ -73,6 +73,10 @@ _TAG_HINT = re.compile(r"@|mailto|tel:|sms:|callto|whatsapp|skype|wa\.me|cfemail
 _PORTRAIT = re.compile(r"(?:(?:portrait|porträt|foto|photo|bild|picture|headshot|profile|image|avatar)\W+(?:of|von|van|de|af|av)?\s*)?", re.I)
 
 
+_PERSON_HREF = re.compile(r"href\s*=\s*[\"']?\s*(?:mailto:[^\"'?\s]|tel:|https?://(?:[\w-]+\.)?(?:linkedin\.com/(?:in|pub)/|xing\.com/profile/))", re.I)
+_LINK_HINT = f" {pii.LINK_MARK} "
+
+
 def _entity(raw: str) -> str:
     """The text of an entity, or the entity itself if browsers would show it as it is."""
     if raw[1] == "#" or raw.endswith(";") or raw[1:] in html5:
@@ -118,7 +122,11 @@ class _View:
                         opened[name] = size
                     elif name in opened:
                         self.titles.append((opened.pop(name), size))
-                if m["tag"].lower() in _BREAK:
+                if name == "a" and _PERSON_HREF.search(m[0]):
+                    # The link text may be only "Write to me": the name beside it is still a contact.
+                    texts.append(_LINK_HINT)
+                    size += len(_LINK_HINT)
+                if name in _BREAK:
                     gap()
                 elif texts and texts[-1][-1:].islower() and source[at:at + 1].isupper():
                     gap()  # <span>Berlin</span><span>Full time</span> are two words
@@ -277,7 +285,14 @@ _ASSIGN = re.compile(r"(?:[\w$\])]\s*=|\(|,)\s*(?=[{\[]\s*[\"{\[])")
 _JS_CONTACT = re.compile(
     r"(\\*[\"'])((?:[\w-]*(?:e-?mail(?:address)?|phone(?:number)?|telephone|mobile)|tel|fax|recruiter(?:name)?|contactname|"
     r"contactperson|hiringmanager|firstname|lastname)\1\s*:\s*)(?:(\\*[\"'])(?!\3)(.{1,200}?)\3|\+?\d{6,15}\b)", re.I | re.S)
-_JS_MAIL = re.compile(r"(?<![\w.+-])[\w.+-]+(?:@|\\u0040|%40|\\x40)[\w-]+(?:\.[\w-]+)*\.[a-zA-Z]{2,}(?![\w/-])")
+# In code a backslash belongs to the next character: "\\njane@..." starts at the j, and a link ends before \\".
+_JS_MAIL = re.compile(r"(?:(?<![\w.+\\-])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))[\w.+-]+(?:@|\\u0040|%40|\\x40)[\w-]+(?:\.[\w-]+)*\.[a-zA-Z]{2,}(?![\w/-])")
+
+
+_JS_LINK = re.compile(
+    r"(?:https?:(?:\\*/){2})?(?:[\w-]+\.)?(?:linkedin\.com\\*/(?:mwlite\\*/)?(?:in|pub)\\*/|xing\.com\\*/(?:profile|people)\\*/|"
+    r"calendly\.com\\*/|wa\.me\\*/)(?:[^\s<>\"'`()\[\]\\]|\\+/)*", re.I)
+_JS_ESCAPE = re.compile(r"\\+(?:[nrt]|u(?!0022|0027|005[cC])[0-9a-fA-F]{4})")
 
 
 def _clean_code(code: str, doc: Doc) -> str:
@@ -326,12 +341,12 @@ def _js_text(code: str, doc: Doc) -> str:
         return f"{m[1]}{m[2]}{m[3]}{m[3]}"
 
     code = _JS_CONTACT.sub(value, code)
-    code = _JS_MAIL.sub(EMAIL_MARK, code)
-    code = re.sub(r"((?:mailto|tel):)[^\"'\\<> ]+", r"\1", code)
-    code = pii.PERSON_LINK.sub("", code) if re.search(r"linkedin\.com/in/|xing\.com/|calendly|wa\.me", code) else code
-    spans = [Span(m.start(), m.end(), PHONE_MARK) for m in pii.INTL.finditer(code)
-             if code[m.start()] in "+(" and pii._is_phone(code, m.start(), m.end(), 8, 15)] if "+" in code else []
-    return pii.replace(code, [*spans, *doc.more(code)])
+    code = re.sub(r"((?:mailto|tel):)[^\"'`\\<> ?]+", r"\1", code)
+    code = _JS_LINK.sub("", _JS_MAIL.sub(EMAIL_MARK, code))
+    view = _JS_ESCAPE.sub(lambda m: " " * len(m[0]), code)  # same positions, but "\\nJane" is a word of its own
+    spans = [Span(m.start(), m.end(), PHONE_MARK) for m in pii.INTL.finditer(view)
+             if view[m.start()] in "+(" and pii._is_phone(view, m.start(), m.end(), 8, 15)] if "+" in code else []
+    return pii.replace(code, [*spans, *doc.more(view)])
 
 
 # ---- JSON -------------------------------------------------------------------------------------------------

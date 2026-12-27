@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from jobradar import db, pii, pii_body, rawstore
-from jobradar.parsers.base import ParseContext, ParseError
+from jobradar.parsers.base import ParseContext
 from jobradar.parsers.registry import get_parser
 from jobradar.pipeline.normalize import to_row
 
@@ -34,8 +34,8 @@ def rows(body: bytes, cap: dict[str, Any]) -> tuple[Any, ...]:
     ctx = ParseContext(cap["url"], cap["page_type"], cap["token"], cap["captured_at"], cap["meta"])
     try:
         r = fn(body, ctx)
-    except ParseError as e:
-        return str(e), {}, None, None, None
+    except Exception as e:  # as the pipeline does; the error itself must be equal too
+        return f"{type(e).__name__}: {e}", {}, None, None, None
     out = [to_row(j, cap["captured_at"]) for j in r.jobs]
     return None, {x["external_id"]: x for x in out if x}, r.next_urls, r.complete, r.company_name
 

@@ -147,3 +147,29 @@ def test_hostile_input_takes_no_time() -> None:
 def test_robots_comments_are_dropped() -> None:
     text = "# Jane Doe, jane@example.com\nUser-agent: *  # hi\nDisallow: /private\n<p>no</p>\nSitemap: https://x.test/s.xml"
     assert only_rules(text) == "User-agent: *\nDisallow: /private\nSitemap: https://x.test/s.xml"
+
+
+@pytest.mark.parametrize("text, gone", [
+    ("Questions? Uli, Sabine, Maria und Xenia unter der E-Mail-Adresse a@example.com", ["Uli", "Sabine", "Maria", "Xenia"]),
+    ("Your recruiting partner for this role is Johnny (he/him).", ["Johnny"]),
+    ("Interview: meet Sandra Doe, Payables, and Katrin from our People team", ["Sandra", "Katrin"]),
+    ("Meet the Talent team, Rachel U. first", ["Rachel"]),
+])
+def test_first_names_of_contacts(text: str, gone: list[str]) -> None:
+    out = pii.scrub(text)
+    assert not [g for g in gone if g in out], out
+
+
+def test_escapes_in_scripts_survive() -> None:
+    """Data of a page inside a JavaScript string: a cut that takes half of an escape breaks the page."""
+    inner = json.dumps({"name": "Jane Doe", "href": "https://www.linkedin.com/in/jane-doe-1/?x=1", "url": "/a",
+                        "note": "Write to\njane@example.com or\n+49 30 1234567", "mail": "mailto:jane@example.com"})
+    page = f"<p>Your recruiter: Jane Doe</p><script>self.__next_f.push({json.dumps([1, inner])})</script>"
+    out = pii_body.clean_body(page.encode()).decode()
+    data = json.loads(json.loads(re.search(r"push\((.*)\)</script>", out)[1])[1])  # type: ignore[index]
+    assert data["url"] == "/a" and not re.search(r"Jane|jane|1234567", out), out
+
+
+def test_name_beside_a_contact_link() -> None:
+    page = b"<html><h2>Your team</h2><div><p>Jane Doe</p><a href='https://www.linkedin.com/in/jane-doe'>Profile</a></div>"
+    assert b"Jane" not in pii_body.clean_body(page)

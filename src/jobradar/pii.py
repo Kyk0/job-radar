@@ -164,7 +164,7 @@ def _is_phone(text: str, start: int, end: int, low: int, high: int) -> bool:
     # 01.00.02.01.00.1 is an account code, also when only a part of it was matched
     if len(re.findall(r"\.00(?=\.)", raw)) >= 2 or re.match(r"\.\d", text[end:end + 2]) or re.search(r"\d\.$", text[max(0, start - 2):start]):
         return False
-    if _POSTCODE.match(raw):
+    if _POSTCODE.match(raw) or re.fullmatch(r"\s*\d{4} - \d{7}\s*", text):  # a whole field "0170 - 8200170" is a cost centre
         return False
     if (digits.endswith("00000") and not re.match(r"\+\d+[ /-]", raw)) or len(set(digits)) == 1:
         return False

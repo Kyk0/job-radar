@@ -298,7 +298,7 @@ def test_phone_numbers_in_odd_spellings(text: str) -> None:
 
 @pytest.mark.parametrize("text", [
     "EU 2016/679", "kl. 08.00-16.30", "lön på 25 000 kr", "3.000 – 3.500 Euro", "Req ID: 2273506420", "sista dag 20261231",
-    "IEC 62443-4-2", "konto nr 12345678", "[name removed], 2027-01-04 to 2027-07-30", "start på 20270301", "cost centre 0022 - 9085500"])
+    "IEC 62443-4-2", "konto nr 12345678", "[name removed], 2027-01-04 to 2027-07-30", "start på 20270301", "cost centre 0022 - 9085500", "0170 - 8200170"])
 def test_numbers_that_are_no_phones(text: str) -> None:
     assert pii.scrub(text) == text
 

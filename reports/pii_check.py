@@ -41,6 +41,8 @@ SPELLED = re.compile(r"(?<=[\w)])(?:\s?[(\[{]\s?(?:at|ät|arroba|æt|zavináč|k
 # logo@2x.png, swiper@10, @media, a TikTok page, the key of an error tracker: counted apart, nobody can be mailed there.
 NOT_MAIL = re.compile(r"@(?:\d[\w-]*\.|media|next\b|latest|import|font-face|[^@]*\.(?:png|jpe?g|gif|svg|webp|avif|css|m?js|html?|ico|pdf|tsx?|vue)\b|"
                       r"[^@]*(?:sentry|ingest))", re.I)
+# "jane.doe@company": a dot before the @, no ending after it. A reader found the first one, no pattern had.
+NO_END = re.compile(r"(?<![\w.@/-])[a-z][\w-]*\.[\w.-]{1,40}[ ]?@[ ]?[a-z][\w-]{2,40}(?![\w@-]|\.[a-z]{2})", re.I)
 MAILTO = re.compile(r"mailto:(?!\?|\[|removed)[^\"'\\<>\s?]{1,80}|(?:href=\\?[\"']|:\\?\")(?:tel|sms|callto):\+?[\d(]", re.I)
 DIGITS = re.compile(r"[+(\d][\d\s().\-/\u2010-\u2015]{6,24}\d")
 NEAR = ("AT AU BE BG BR CA CH CZ DE DK EE ES FI FR GB GR HR HU IE IN IT LT LU LV NL NO PL PT RO SE SI SK TR US ZA").split()
@@ -75,7 +77,7 @@ def phones(text: str, country: str | None) -> Iterator[tuple[int, int, str]]:
 def look(text: str, country: str | None) -> list[tuple[str, str]]:
     """[(kind, text around)]"""
     out = []
-    for kind, pattern in (("email", AT), ("email spelled out", SPELLED), ("contact link", MAILTO)):
+    for kind, pattern in (("email", AT), ("email without ending", NO_END), ("email spelled out", SPELLED), ("contact link", MAILTO)):
         out += [(kind, text[max(0, m.start() - 60):m.end() + 30]) for m in pattern.finditer(text)]
     out = [("@ of a file or package" if k == "email" and NOT_MAIL.match(c[min(60, len(c)):] if len(c) > 90 else c[c.find("@"):]) else k, c)
            for k, c in out]

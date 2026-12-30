@@ -1,54 +1,54 @@
 Overall: open jobs, ads in duplicate groups, surplus ads and their share
  open_jobs | jobs_in_groups | groups | surplus | surplus_pct 
 -----------+----------------+--------+---------+-------------
-    427923 |          10071 |   4361 |    5710 |        1.33
+    452309 |          10903 |   4729 |    6174 |        1.36
 (1 row)
 
 By cause. A job is counted once, as the job_b of its first cause in this order.
 mirror = one tenant that we collect under two addresses (same platform id): our artefact
                  cause                 | jobs | pct_of_open 
 ---------------------------------------+------+-------------
- 2 between boards of related companies | 2932 |        0.69
- 3 within one source                   | 2776 |        0.65
+ 2 between boards of related companies | 2990 |        0.66
+ 3 within one source                   | 3182 |        0.70
 (2 rows)
 
 Pairs by scope and rule
      scope     |   rule    | pairs 
 ---------------+-----------+-------
  cross_source  | near_text |    16
- cross_source  | same_text |  2916
- within_source | near_text |   139
- within_source | same_text |  2641
+ cross_source  | same_text |  2974
+ within_source | near_text |   175
+ within_source | same_text |  3011
 (4 rows)
 
 Multi-location postings: same source, title and text, different places. NOT duplicates.
  openings |  ads  | extra_places | ads_pct_of_open 
 ----------+-------+--------------+-----------------
-    10729 | 57522 |        44709 |           13.44
+    11361 | 60834 |        47207 |           13.45
 (1 row)
 
 Board pairs that share the most ads
-             board_a             |              board_b               | pairs 
----------------------------------+------------------------------------+-------
- greenhouse:cfoinsights          | greenhouse:unitedmedia             |   283
- greenhouse:cfoinsights          | greenhouse:hrtechx                 |   282
- greenhouse:cfoinsights          | greenhouse:privateequityinsights   |   282
- greenhouse:arcodb               | greenhouse:arco                    |   146
- greenhouse:drayerpt             | greenhouse:urpt                    |   137
- greenhouse:atoms                | greenhouse:cssmerge                |   127
- greenhouse:amn                  | greenhouse:arco                    |    93
- greenhouse:coupanginternal      | greenhouse:coupang                 |    78
- greenhouse:charliehealth        | greenhouse:charliehealthoutreach   |    71
- greenhouse:centriaautism        | greenhouse:lifeskillsautismacademy |    70
- greenhouse:pfm                  | greenhouse:precisionmedicinegroup  |    68
- greenhouse:integrityrehabgroup  | greenhouse:urpt                    |    50
- greenhouse:thequalitygroupgmbh1 | greenhouse:thequalitygroupgmbh2    |    46
- greenhouse:precisionaq          | greenhouse:precisionmedicinegroup  |    36
- greenhouse:serc                 | greenhouse:urpt                    |    34
- greenhouse:anc                  | greenhouse:arco                    |    30
- greenhouse:cssmerge             | greenhouse:try-picnic              |    29
- greenhouse:artefact             | greenhouse:artefactlinkedin        |    28
- greenhouse:cssmerge             | greenhouse:pronto                  |    26
- greenhouse:cssmerge             | greenhouse:otter                   |    25
+             board_a              |              board_b               | pairs 
+----------------------------------+------------------------------------+-------
+ greenhouse:cfoinsights           | greenhouse:unitedmedia             |   283
+ greenhouse:cfoinsights           | greenhouse:privateequityinsights   |   282
+ greenhouse:cfoinsights           | greenhouse:hrtechx                 |   282
+ greenhouse:arcodb                | greenhouse:arco                    |   145
+ greenhouse:drayerpt              | greenhouse:urpt                    |   132
+ greenhouse:atoms                 | greenhouse:cssmerge                |   123
+ greenhouse:amn                   | greenhouse:arco                    |    94
+ greenhouse:coupanginternal       | greenhouse:coupang                 |    82
+ greenhouse:charliehealth         | greenhouse:charliehealthoutreach   |    71
+ greenhouse:centriaautism         | greenhouse:lifeskillsautismacademy |    70
+ greenhouse:pfm                   | greenhouse:precisionmedicinegroup  |    68
+ greenhouse:n2publishingglassdoor | greenhouse:n2alljobs               |    60
+ greenhouse:integrityrehabgroup   | greenhouse:urpt                    |    46
+ greenhouse:thequalitygroupgmbh1  | greenhouse:thequalitygroupgmbh2    |    46
+ greenhouse:precisionaq           | greenhouse:precisionmedicinegroup  |    36
+ greenhouse:serc                  | greenhouse:urpt                    |    36
+ greenhouse:internaljobsatlush    | greenhouse:lush                    |    34
+ greenhouse:anc                   | greenhouse:arco                    |    30
+ greenhouse:cssmerge              | greenhouse:try-picnic              |    29
+ greenhouse:artefact              | greenhouse:artefactlinkedin        |    28
 (20 rows)
 

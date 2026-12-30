@@ -127,7 +127,7 @@ async def check(pool: asyncpg.Pool, row: asyncpg.Record, client: SiteClient | No
         "SELECT attempt, code_path FROM parser_attempts WHERE site=$1 AND status='accepted' AND (attempt>0)=$2 "
         "ORDER BY attempt DESC LIMIT 1", name if own else slug, own)
     rules = {r["rule"] for r in await pool.fetch(
-        "SELECT DISTINCT CASE WHEN agent IN ('llm', 'llm, harness 2') THEN 'old' ELSE 'new' END AS rule "
+        "SELECT DISTINCT CASE WHEN agent !~ 'harness' OR agent ~ 'harness 2$' THEN 'old' ELSE 'new' END AS rule "
         "FROM parser_attempts WHERE site=$1 AND attempt>0", name)}
     shown = await asyncio.to_thread(seen_by_agent, row["pages"], rules) if own else []
     seen = await asyncio.to_thread(Seen, shown)

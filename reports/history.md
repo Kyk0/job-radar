@@ -23,7 +23,6 @@ Every result is the output of a saved query:
 | What was loaded, months, parse errors | `deploy/psql.sh -f reports/coverage_archive.sql` |
 | Reposts with sample size | `deploy/psql.sh -f reports/reposts.sql` |
 | 30 repost pairs to read by hand | `deploy/psql.sh -x -f reports/repost_sample.sql` |
-| The first test with 50 companies | `reports/coverage_pilot.md` |
 
 ## Where the history comes from
 

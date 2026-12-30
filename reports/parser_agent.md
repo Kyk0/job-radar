@@ -4,7 +4,7 @@ Measured on 26 December 2026. Every number comes from `reports/parser_agent.sql`
 
 ## Result
 
-- The agent (a coding agent) was given **284 sites**. It produced an accepted parser for **220 (77.5 %)**
+- The agent (a command-line coding agent) was given **284 sites**. It produced an accepted parser for **220 (77.5 %)**
   in 416 recorded attempts [1]. 205 of the 220 passed at the first recorded attempt [4]. Reported cost: 72.64 USD [5].
 - **64 sites were not accepted** [2]. For 47 the agent said that the saved pages hold no list of jobs. 17 failed the
   tests; the reasons are listed per site in the query.

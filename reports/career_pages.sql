@@ -14,7 +14,7 @@ SELECT count(*) AS sites_tried, count(*) FILTER (WHERE ok) AS accepted_sites,
        (SELECT count(*) FROM a) AS attempts, (SELECT count(*) FROM a WHERE status = 'accepted') AS accepted_attempts
 FROM s;
 \echo 3b. Attempts by harness version, and what they cost
-SELECT agent, count(*) AS attempts, count(DISTINCT site) AS sites, count(*) FILTER (WHERE status = 'accepted') AS accepted,
+SELECT 'rules ' || coalesce(substring(agent from 'harness (\d+)'), '1') || CASE WHEN agent LIKE '%repair' THEN ', repair' ELSE '' END AS agent, count(*) AS attempts, count(DISTINCT site) AS sites, count(*) FILTER (WHERE status = 'accepted') AS accepted,
        count(*) FILTER (WHERE status = 'rejected') AS rejected, count(*) FILTER (WHERE status = 'error') AS errors,
        round(sum((train_result->'usage'->>'cost_usd')::numeric), 2) AS cost_usd
 FROM parser_attempts WHERE attempt > 0 GROUP BY 1 ORDER BY 1;

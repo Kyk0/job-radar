@@ -3,8 +3,8 @@
     python -m jobradar.parser_agent.run [--sites N] [--parallel 6]
 
 For each site: split the saved pages into TRAIN and HOLDOUT, try the generic JSON-LD parser, and if that
-is not enough let a coding agent write parser.py in a directory that holds TRAIN pages only. The agent can
-read and write there and run one test script; it has no network tools. Its code is checked statically,
+is not enough let a coding agent (JR_AGENT_CLI) write parser.py in a directory that holds TRAIN pages only.
+The agent can read and write there and run one test script; it has no network tools. Its code is checked statically,
 run in a limited process and judged on the HOLDOUT pages. After a failure on holdout pages it is told
 the category of the problem, never the page. Every attempt is kept.
 """
@@ -29,7 +29,7 @@ import asyncpg
 from selectolax.lexbor import LexborHTMLParser
 
 from .. import db, rawstore
-from ..config import ROOT, VAR
+from ..config import ROOT, VAR, settings
 from ..parsers import base, jsonld
 from ..parsers.jsonld import canonical_url
 from ..parsers.registry import SITES
@@ -169,9 +169,10 @@ async def call_agent(box: Path, text: str, model: str) -> dict[str, Any]:
     """One headless session. Tools: read and edit in the sandbox, plus the test script. No web tools."""
     allowed = ["Read(./**)", "Grep", "Glob", "Edit(./parser.py)", "Edit(./NO_JOBS.txt)",
                "Bash(./check)"]
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("AGENT", "JR_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith((settings.agent_cli.upper(), "JR_"))}
     proc = await asyncio.create_subprocess_exec(
-        "coding-agent", "-p", "--model", model, "--system-prompt", SYSTEM, "--tools", "Read,Grep,Glob,Edit,Write,Bash",
+        settings.agent_cli, "-p", "--model", model, "--system-prompt", SYSTEM,
+        "--tools", "Read,Grep,Glob,Edit,Write,Bash",
         "--allowedTools", *allowed, "--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config",
         "--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", AGENT_BUDGET_USD,
         "--output-format", "json", cwd=box, env=env, stdin=asyncio.subprocess.PIPE,
@@ -391,7 +392,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--sites", type=int, help="at most this many sites")
     p.add_argument("--parallel", type=int, default=6)
-    p.add_argument("--model", default="llm")
+    p.add_argument("--model", default=settings.agent_model)
     p.add_argument("--only", nargs="*", help="these site names, even if they were tried before")
     p.add_argument("--recheck-generic", action="store_true", help="judge the generic parser again, without an agent")
     p.add_argument("--repair", action="store_true", help="fix parsers that failed on a list page in the live crawl")
@@ -399,6 +400,8 @@ def main() -> None:
     if a.recheck_generic:
         print(dict(asyncio.run(recheck_generic(a.parallel))))
         return
+    if not settings.agent_cli or not a.model:
+        p.error("set JR_AGENT_CLI and JR_AGENT_MODEL in .env")
     print(dict(asyncio.run(run(a.sites, a.parallel, a.model, a.only, a.repair))))
 
 

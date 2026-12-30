@@ -31,6 +31,8 @@ class Settings:
     api_port: int
     disk_min_free_gb: float
     var_max_gb: float
+    agent_cli: str
+    agent_model: str
 
     @property
     def dsn(self) -> str:
@@ -53,6 +55,8 @@ def load_settings() -> Settings:
         api_port=int(env.get("JR_API_PORT", "8090")),
         disk_min_free_gb=float(env.get("JR_DISK_MIN_FREE_GB", "20")),
         var_max_gb=float(env.get("JR_VAR_MAX_GB", "14")),
+        agent_cli=env.get("JR_AGENT_CLI", ""),
+        agent_model=env.get("JR_AGENT_MODEL", ""),
     )
 
 

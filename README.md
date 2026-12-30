@@ -1,22 +1,34 @@
 # Job Radar
 
-Job Radar reads open jobs straight from company job boards and career pages once a day, keeps the history in PostgreSQL,
-finds duplicates and reposts, and offers a search page and alerts for jobs that match `profile.yaml`.
+Job Radar collects open jobs directly from company job boards and career pages every day, keeps their history in
+PostgreSQL, finds duplicates and reposts, and serves a fast search page with alerts for jobs that match a profile.
 
 ![Search page](docs/search.png)
 
-## Results
+## In numbers
 
-All numbers, with the query behind each of them, are in [RESULTS.md](RESULTS.md).
-
-| Measured on 27 December 2026 | |
+| Measured on 30 December 2026 | |
 |---|--:|
-| Open jobs, live / unique | 427,923 / 422,213 |
-| Company boards with open jobs | 18,687 |
-| Own career pages with a tested parser | 223, of them 184 written by the parser agent |
-| Requests that succeeded, without 404/410 | 99.79 % (86.20 % if 404/410 count as failures) |
+| Open jobs / unique | 452,309 / 446,135 |
+| Company boards with open jobs | 19,525 |
+| Hiring platforms supported | 7 |
+| Company career pages with their own parser | 223, of them 184 written by the parser agent |
+| Answered requests, dead links (404/410) not counted | 99.88 % |
 | History from web archives | 14 months, 42,768 jobs |
-| Reposted jobs in a sample of 1,036 boards | 3.45 % |
+| Load test on a local mock server | 100,000 pages, 0 lost, 423 pages/s, 89 MB memory |
+| `kill -9` in the middle of a real crawl | 0 requests lost, 0 sent twice |
+
+The queries are in [`reports/`](reports), their saved results in [`reports/output/`](reports/output).
+
+## Features
+
+- **Search** by text, company, country, level and workplace, with a link to the original advert.
+- **Alerts** once a day: jobs are scored against `profile.yaml`, and every score is explained.
+- **History**: when a job appeared, when it closed, and whether it was posted again.
+- **Duplicates** within one board and between boards of related companies.
+- **Polite crawling**: robots.txt, `Retry-After`, and at most one request per second per host.
+- **Privacy**: recruiter emails, phones and names are removed automatically before a page is saved
+  ([measured here](reports/pii_check.md)).
 
 ## How it works
 
@@ -35,33 +47,45 @@ flowchart LR
   X --> L[alert files]
 ```
 
-Airflow (LocalExecutor) starts the daily chain: discover, fetch, parse, drop mirrors, finalize, check, find duplicates,
-find reposts, write alerts, delete old raw files.
+Airflow starts the chain once a day.
 
-- **Queue and resume.** Every request is a row in PostgreSQL. "Request done" and "response saved" are one transaction.
-  After `kill -9` the crawler goes on where it was: [reports/crash_proof.txt](reports/crash_proof.txt).
-- **Politeness.** At most one request per second per host, and a whole platform counts as one host. robots.txt is checked
-  for every host and for redirect targets. `Retry-After` is obeyed. The user agent links to this repository.
-- **Raw first.** Bodies are saved compressed, so parsers can run again without new requests. Contact data is removed
-  before a body is written to disk.
-- **"Not seen" is not "closed".** Only a complete list closes a job. A broken page closes nothing.
-- **Parser agent.** A coding agent gets saved pages of one site and writes a parser. It is accepted only if it is right on
-  pages the agent did not see: [reports/parser_agent.md](reports/parser_agent.md).
-- **History.** Old copies of job boards come from Common Crawl with their real capture date:
-  [reports/history.md](reports/history.md).
+- **Exact resume.** The queue is a PostgreSQL table. "Request done" and "response saved" are one transaction, so a killed
+  crawler goes on where it was ([crash test](reports/crash_proof.txt)).
+- **Raw first.** Bodies are stored compressed. Parsers can run again without a new request.
+- **"Not seen" is not "closed".** Only a complete list can close a job; a broken page closes nothing.
+- **Parser agent.** An LLM coding agent gets saved pages of one site and writes a parser. The parser is accepted only if it
+  is right on pages the agent has not seen ([results](reports/parser_agent.md)).
+- **Real history.** Old copies of job boards come from Common Crawl with their true capture date
+  ([method](reports/history.md)).
 
-Sources, their terms and what was skipped: [SOURCES.md](SOURCES.md). Why things are built this way, and mistakes made on
-the way: [DECISIONS.md](DECISIONS.md). The design in simple words: [INTERVIEW.md](INTERVIEW.md).
+More: [design decisions](docs/DECISIONS.md) and [data sources with their terms](SOURCES.md).
+
+## Stack
+
+Python 3.12, asyncio, httpx, selectolax, Playwright, PostgreSQL 16, Airflow, FastAPI, spaCy, systemd, pytest, ruff, mypy.
+
+## Project layout
+
+| Path | Content |
+|---|---|
+| `src/jobradar/discovery` | finds company boards and career pages |
+| `src/jobradar/crawler` | queue, rate limits, robots.txt, browser |
+| `src/jobradar/parsers` | platform parsers and one file per career site |
+| `src/jobradar/parser_agent` | writes and judges site parsers |
+| `src/jobradar/pipeline` | parsing, checks, duplicates, reposts, alerts |
+| `src/jobradar/archive` | history from Common Crawl |
+| `src/jobradar/api` | search page and API |
+| `dags`, `deploy`, `migrations` | Airflow, systemd units, database schema |
 
 ## Run it
 
 You need Linux with systemd, the PostgreSQL 16 server programs, Python 3.12 and [uv](https://docs.astral.sh/uv/).
-Docker is not used. The unit files expect the project in `~/job-radar`.
+The unit files expect the project in `~/job-radar`.
 
 ```sh
-uv sync                                  # environment
+uv sync
 cp .env.example .env                     # then set a password and your repository link
-mkdir -p var/run                         # the database socket lives here
+mkdir -p var/run
 /usr/lib/postgresql/16/bin/initdb -D var/pg -U jobradar -A scram-sha-256 -W   # type the password from .env
 printf "port=54329\nlisten_addresses='127.0.0.1'\nunix_socket_directories='$PWD/var/run'\n" >> var/pg/postgresql.conf
 systemctl --user enable --now $PWD/deploy/jobradar-postgres.service
@@ -74,22 +98,8 @@ systemctl --user enable --now $PWD/deploy/jobradar-api.service          # search
 ```
 
 For the daily schedule install Airflow into `.venv-airflow`, run `deploy/setup-airflow.sh` and unpause `jobradar_daily`.
+Run all checks with `deploy/test.sh`.
 
-Checks: `deploy/test.sh` runs ruff, mypy and all tests. Test data is made up and lives in throwaway databases.
+## Data credits
 
-Stop everything:
-
-```sh
-systemctl --user disable --now jobradar-api jobradar-airflow@{api-server,scheduler,dag-processor} jobradar-postgres
-```
-
-## Limits
-
-- Company names on Lever, Ashby and Personio are often the board name, because the feeds do not give another one.
-- Workable has a hidden request quota, so only a part of its boards is read per day.
-- Archive copies are weeks apart and long lists are cut there, so repost numbers are a lower limit for a biased sample.
-- Rules and a small language model remove contact data. They miss some names; the measured rest is in
-  [reports/pii_check.md](reports/pii_check.md).
-- Level and country are derived from title and location. Unknown stays empty.
-
-Cities: GeoNames, CC BY 4.0. Companies with their own career page: Wikidata, CC0.
+Cities: GeoNames, CC BY 4.0. Companies with their own career page: Wikidata, CC0. Archive pages: Common Crawl.

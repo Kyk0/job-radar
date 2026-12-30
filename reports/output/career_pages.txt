@@ -101,12 +101,12 @@
 (1 row)
 
 3b. Attempts by harness version, and what they cost
-              agent               | attempts | sites | accepted | rejected | errors | cost_usd 
-----------------------------------+----------+-------+----------+----------+--------+----------
- llm, harness 2         |       88 |    60 |       33 |       55 |      0 |    14.27
- llm, harness 3         |      274 |   230 |      170 |      102 |      2 |    50.31
- llm, harness 3, repair |        5 |     5 |        5 |        0 |      0 |     0.49
- llm                           |       49 |    30 |       17 |       29 |      3 |     7.56
+      agent      | attempts | sites | accepted | rejected | errors | cost_usd 
+-----------------+----------+-------+----------+----------+--------+----------
+ rules 1         |       49 |    30 |       17 |       29 |      3 |     7.56
+ rules 2         |       88 |    60 |       33 |       55 |      0 |    14.27
+ rules 3         |      274 |   230 |      170 |      102 |      2 |    50.31
+ rules 3, repair |        5 |     5 |        5 |        0 |      0 |     0.49
 (4 rows)
 
 4. Sites accepted with the generic JSON-LD parser, without an agent
@@ -129,39 +129,42 @@
 6. Active career page sources
  parser  |  status  |                 reason                  | sources | need_playwright 
 ---------+----------+-----------------------------------------+---------+-----------------
- agent   | active   |                                         |     182 |              21
+ agent   | active   |                                         |     180 |              21
+ agent   | active   | failed                                  |       1 |               0
+ agent   | active   | http 404                                |       1 |               0
  agent   | active   | parse error                             |       2 |               1
  agent   | disabled | excluded: job board of a trade magazine |       1 |               0
  agent   | disabled | parser withdrawn                        |       1 |               0
  agent   | disabled | terms of use                            |       2 |               0
- generic | active   |                                         |      38 |               7
+ generic | active   |                                         |      37 |               7
  generic | active   | failed                                  |       1 |               0
+ generic | active   | parse error                             |       1 |               0
  generic | disabled | platform: helixjobs                     |       1 |               0
  generic | disabled | platform: talos                         |       1 |               0
-(9 rows)
+(12 rows)
 
 7. Open jobs from career pages, by country of the company
  country | sources | with_jobs | jobs | with_description | with_date 
 ---------+---------+-----------+------+------------------+-----------
-         |     223 |       221 | 6422 |             6359 |      3206
- DE      |      74 |        73 | 2390 |             2386 |       887
- AT      |      13 |        13 | 1379 |             1377 |      1091
- CZ      |      28 |        28 |  743 |              743 |       196
- LV      |      22 |        22 |  331 |              288 |        80
- LT      |      18 |        18 |  274 |              274 |       105
- IE      |       2 |         2 |  208 |              208 |       202
- EE      |       6 |         6 |  148 |              148 |        18
+         |     223 |       222 | 6975 |             6911 |      3356
+ DE      |      74 |        74 | 2403 |             2398 |       894
+ AT      |      13 |        13 | 1436 |             1436 |      1150
+ CZ      |      28 |        28 |  746 |              746 |       195
+ ES      |       2 |         2 |  425 |              422 |        32
+ LV      |      22 |        22 |  335 |              292 |        78
+ LT      |      18 |        18 |  272 |              272 |       107
+ IE      |       2 |         2 |  221 |              221 |       215
+ EE      |       6 |         6 |  150 |              150 |        18
  NL      |      11 |        11 |  140 |              140 |        84
- SE      |       5 |         5 |  125 |              125 |        23
- HU      |       3 |         3 |  121 |              120 |       120
- GB      |       9 |         9 |  107 |              106 |        84
- BE      |       6 |         5 |   96 |               93 |        23
- RO      |       2 |         2 |   79 |               79 |        79
- FR      |       5 |         5 |   71 |               70 |        64
+ SE      |       5 |         5 |  135 |              135 |        31
+ HU      |       3 |         3 |  126 |              125 |       125
+ GB      |       9 |         9 |  106 |              105 |        82
+ BE      |       6 |         5 |   94 |               91 |        23
+ DK      |       2 |         2 |   93 |               93 |        93
+ RO      |       2 |         2 |   76 |               76 |        76
+ FR      |       5 |         5 |   76 |               76 |        69
  IT      |       4 |         4 |   47 |               47 |        16
- ES      |       2 |         2 |   35 |               35 |        32
- CH      |       4 |         4 |   33 |               25 |        24
- DK      |       2 |         2 |   33 |               33 |        33
+ CH      |       4 |         4 |   32 |               24 |        23
  PL      |       3 |         3 |   24 |               24 |         9
  NO      |       2 |         2 |   23 |               23 |        23
  SK      |       2 |         2 |   15 |               15 |        13

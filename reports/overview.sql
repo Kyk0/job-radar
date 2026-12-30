@@ -1,4 +1,4 @@
--- Main numbers for README.md and RESULTS.md:  deploy/psql.sh -f reports/overview.sql
+-- Main numbers for README.md:  deploy/psql.sh -f reports/overview.sql
 -- Run it after finalize, mirrors, dedupe and reposts. Live and archive are never added together.
 \pset null '-'
 \echo '1. Collected live: open jobs, companies, sources'

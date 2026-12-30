@@ -38,7 +38,7 @@ SELECT n AS attempts_needed, count(*) AS sites FROM (
     SELECT site, attempt, min(attempt) FILTER (WHERE status = 'accepted') OVER (PARTITION BY site) AS f
     FROM parser_attempts WHERE attempt > 0) x WHERE f IS NOT NULL GROUP BY site) y GROUP BY 1 ORDER BY 1;
 \echo 5. Attempts by rules version and status, and cost
-SELECT agent, count(*) AS attempts, count(DISTINCT site) AS sites, count(*) FILTER (WHERE status = 'accepted') AS accepted,
+SELECT 'rules ' || coalesce(substring(agent from 'harness (\d+)'), '1') || CASE WHEN agent LIKE '%repair' THEN ', repair' ELSE '' END AS agent, count(*) AS attempts, count(DISTINCT site) AS sites, count(*) FILTER (WHERE status = 'accepted') AS accepted,
        count(*) FILTER (WHERE status = 'rejected') AS rejected, count(*) FILTER (WHERE status = 'error') AS error,
        round(sum((coalesce(train_result->'usage', '{}')->>'cost_usd')::numeric), 2) AS cost_usd
 FROM parser_attempts WHERE attempt > 0 GROUP BY ROLLUP (1) ORDER BY 1;

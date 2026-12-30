@@ -2,71 +2,71 @@ Null display is "-".
 1. Collected live: open jobs, companies, sources
  open_jobs | boards_with_open_jobs | companies_with_open_jobs | different_texts 
 -----------+-----------------------+--------------------------+-----------------
-    427923 |                 18687 |                    18687 |          346212
+    452309 |                 19525 |                    19525 |          366079
 (1 row)
 
 1c. Open jobs left when every duplicate group counts once
  open_jobs | unique_jobs | surplus 
 -----------+-------------+---------
-    427923 |      422213 |    5710
+    452309 |      446135 |    6174
 (1 row)
 
 1a. A company with two boards has two rows above. The same count by cleaned company name:
  different_company_names 
 -------------------------
-                   18516
+                   19344
 (1 row)
 
 1b. All jobs in the table: seen live, seen only in the archive
  all_jobs | seen_live | archive_only 
 ----------+-----------+--------------
-   461726 |    428563 |        33163
+   497973 |    464826 |        33147
 (1 row)
 
 2. Boards by platform (active = answered and could be read)
       kind       | known | active | dead | blocked | disabled | not_reached_yet | open_jobs 
 -----------------+-------+--------+------+---------+----------+-----------------+-----------
- greenhouse      |  9960 |   6679 | 3259 |       0 |       22 |               0 |    199355
- ashby           |  5124 |   3887 | 1161 |       0 |       76 |               0 |     62126
- teamtailor      |  3929 |   3154 |  470 |     179 |      121 |               5 |     53460
- recruitee       |  3679 |   2613 |  933 |      12 |      115 |               6 |     36690
- personio        |  7145 |   4038 | 1514 |     849 |      743 |               1 |     32100
- lever           |   297 |    249 |   47 |       0 |        1 |               0 |     20569
- workable        |  8961 |   1183 |   57 |       0 |        1 |            7720 |     13486
- career_page     |   229 |    223 |    0 |       0 |        6 |               0 |      6422
- lever_eu        |    91 |     80 |   11 |       0 |        0 |               0 |      2743
- teamtailor_site |    46 |     40 |    0 |       0 |        6 |               0 |       972
+ greenhouse      |  9960 |   6675 | 3263 |       0 |       22 |               0 |    199045
+ ashby           |  5124 |   3885 | 1163 |       0 |       76 |               0 |     62041
+ teamtailor      |  3929 |   3154 |  471 |     179 |      121 |               4 |     53538
+ workable        |  8961 |   2891 |  147 |       0 |        1 |            5922 |     37865
+ recruitee       |  3679 |   2608 |  938 |      12 |      115 |               6 |     36581
+ personio        |  7145 |   4036 | 1514 |     851 |      743 |               1 |     32061
+ lever           |   297 |    248 |   48 |       0 |        1 |               0 |     20529
+ career_page     |   229 |    223 |    0 |       0 |        6 |               0 |      6975
+ lever_eu        |    91 |     80 |   11 |       0 |        0 |               0 |      2727
+ teamtailor_site |    46 |     40 |    0 |       0 |        6 |               0 |       947
 (10 rows)
 
 3. Live requests. A 404 for a board name is an answer (the board is gone), shown apart
- sent  |  ok   | not_found | failed | ok_pct_strict | ok_pct_without_404 
--------+-------+-----------+--------+---------------+--------------------
- 54578 | 47047 |      7501 |     30 |         86.20 |              99.94
+  sent  |   ok   | not_found | failed | ok_pct_strict | ok_pct_without_404 
+--------+--------+-----------+--------+---------------+--------------------
+ 122958 | 115223 |      7664 |     71 |         93.71 |              99.94
 (1 row)
 
 3a. The same with requests that ended as "time budget" after an error answer counted as failures. This is the headline rate
-  ok   | failed | gave_up_after_error | ok_pct 
--------+--------+---------------------+--------
- 47047 |     30 |                  69 |  99.79
+   ok   | failed | gave_up_after_error | ok_pct 
+--------+--------+---------------------+--------
+ 115223 |     71 |                  69 |  99.88
 (1 row)
 
 3b. Live HTTP attempts by result
   result   | attempts 
 -----------+----------
- 200       |    47052
- 404       |     7501
- no answer |       66
+ 200       |   115237
+ 404       |     7664
+ no answer |      189
  429       |       45
+ 503       |       36
  403       |       14
- 503       |       12
- 502       |        6
+ 502       |       11
 (7 rows)
 
 3c. Live requests not sent, by reason
  status  |    error    | count 
 ---------+-------------+-------
- skipped | time budget | 24608
- skipped | robots.txt  |  1037
+ skipped | time budget | 47639
+ skipped | robots.txt  |  1045
  skipped | mirror      |   711
  skipped | excluded    |     2
 (4 rows)
@@ -77,17 +77,21 @@ Null display is "-".
  live:2026-12-26              | 21526 |      4436 |     14 |       16888 |                       1.77
  live:2026-12-26:second-start |   655 |        54 |      2 |           0 |                       0.02
  live:2026-12-27              | 24866 |      3011 |     14 |        7720 |                       4.00
-(3 rows)
+ live:2026-12-28              | 22959 |        39 |     13 |        7704 |                       4.00
+ live:2026-12-29              | 22614 |        57 |     14 |        7679 |                       4.00
+ live:2026-12-30              | 22603 |        67 |     14 |        7648 |                       4.00
+(6 rows)
 
 3e. Failed live requests that are not 404 or 410, by last error
   status   |           error            | count 
 -----------+----------------------------+-------
+ no answer | robots.txt: no answer      |    38
+ 200       | ValueError: body too large |    14
  403       | HTTP 403                   |    14
- no answer | robots.txt: no answer      |     8
- 200       | ValueError: body too large |     5
- no answer | ReadTimeout:               |     2
+ no answer | ReadTimeout:               |     3
+ 502       | HTTP 502                   |     1
  no answer | robots.txt: HTTP 503       |     1
-(5 rows)
+(6 rows)
 
 3f. Last full run per host group: requests answered and time from first to last
    host_group   | answered |   span   
@@ -104,49 +108,49 @@ Null display is "-".
 (9 rows)
 
 4. Time of the live run per host group (first to last request)
-   host_group   | requests |        first        |        last         |      span      
-----------------+----------+---------------------+---------------------+----------------
- greenhouse.io  |    14579 | 2026-12-25 20:53:09 | 2026-12-26 21:49:57 | 1 day 00:56:48
- ashbyhq.com    |     9148 | 2026-12-25 20:54:25 | 2026-12-26 20:36:02 | 23:41:38
- personio.com   |     7688 | 2026-12-25 20:57:10 | 2026-12-26 21:47:13 | 1 day 00:50:03
- career pages   |     7468 | 2026-12-25 21:28:56 | 2026-12-26 20:02:27 | 22:33:30
- teamtailor.com |     6744 | 2026-12-25 20:54:25 | 2026-12-26 20:51:39 | 23:57:14
- recruitee.com  |     6053 | 2026-12-25 20:54:25 | 2026-12-26 20:30:31 | 23:36:06
- workable.com   |     2175 | 2026-12-25 20:54:25 | 2026-12-26 23:29:28 | 1 day 02:35:03
- lever.co       |      608 | 2026-12-25 20:54:25 | 2026-12-26 19:34:15 | 22:39:50
- eu.lever.co    |      233 | 2026-12-25 20:54:25 | 2026-12-26 19:31:19 | 22:36:54
+   host_group   | requests |        first        |        last         |      span       
+----------------+----------+---------------------+---------------------+-----------------
+ greenhouse.io  |    34616 | 2026-12-25 20:53:09 | 2026-12-30 02:52:19 | 4 days 05:59:09
+ ashbyhq.com    |    20808 | 2026-12-25 20:54:25 | 2026-12-30 02:05:21 | 4 days 05:10:56
+ personio.com   |    19809 | 2026-12-25 20:57:10 | 2026-12-30 03:15:55 | 4 days 06:18:45
+ teamtailor.com |    17020 | 2026-12-25 20:54:25 | 2026-12-30 02:58:56 | 4 days 06:04:30
+ recruitee.com  |    13974 | 2026-12-25 20:54:25 | 2026-12-30 02:28:55 | 4 days 05:34:30
+ career pages   |     9365 | 2026-12-25 21:28:56 | 2026-12-30 01:04:22 | 4 days 03:35:26
+ workable.com   |     5773 | 2026-12-25 20:54:25 | 2026-12-30 04:59:53 | 4 days 08:05:28
+ lever.co       |     1358 | 2026-12-25 20:54:25 | 2026-12-30 01:05:34 | 4 days 04:11:10
+ eu.lever.co    |      473 | 2026-12-25 20:54:25 | 2026-12-30 01:01:44 | 4 days 04:07:19
 (9 rows)
 
 5. Own career pages: written by the agent or generic parser, plain HTTP or Playwright
           parser           | active_sites | need_playwright | with_open_jobs | open_jobs 
 ---------------------------+--------------+-----------------+----------------+-----------
- generic JobPosting parser |           39 |               7 |             38 |       714
- written by the agent      |          184 |              22 |            183 |      5708
+ generic JobPosting parser |           39 |               7 |             38 |       717
+ written by the agent      |          184 |              22 |            184 |      6258
 (2 rows)
 
 6. Age of open jobs in days, from the publish date the platform gives
  open_jobs | with_date | p25 | median | p75 | older_180d_pct 
 -----------+-----------+-----+--------+-----+----------------
-    427923 |    424644 |  25 |     71 | 198 |           26.7
+    452309 |    448627 |  28 |     72 | 202 |           27.3
 (1 row)
 
 6b. Open jobs by month of publishing (jobs that closed before today are not in here)
   month  | still_open 
 ---------+------------
- 2025-11 |       3515
- 2025-12 |       3570
- 2026-01 |       5705
- 2026-02 |       5966
- 2026-03 |       8026
- 2026-04 |       9665
- 2026-05 |      10345
- 2026-06 |      13249
- 2026-07 |      17785
- 2026-08 |      23460
- 2026-09 |      32589
- 2026-10 |      50448
- 2026-11 |      76882
- 2026-12 |     109506
+ 2025-11 |       3826
+ 2025-12 |       4073
+ 2026-01 |       6232
+ 2026-02 |       6413
+ 2026-03 |       8458
+ 2026-04 |      10140
+ 2026-05 |      10882
+ 2026-06 |      13960
+ 2026-07 |      18506
+ 2026-08 |      24219
+ 2026-09 |      33584
+ 2026-10 |      51738
+ 2026-11 |      78835
+ 2026-12 |     121092
 (14 rows)
 
 7. Loaded from the archive (Common Crawl)
@@ -159,45 +163,45 @@ Null display is "-".
  origin  | job_snapshots |  jobs  |    min     |    max     
 ---------+---------------+--------+------------+------------
  archive |         76947 |  42768 | 2025-11-06 | 2026-12-14
- live    |        753167 | 428563 | 2026-12-26 | 2026-12-27
+ live    |       2042518 | 464826 | 2026-12-26 | 2026-12-30
 (2 rows)
 
 8. Open jobs by country
  country | count  
 ---------+--------
- US      | 187363
- DE      |  39167
- unknown |  34149
- GB      |  24274
- NL      |  19289
- FR      |  15989
- SE      |   8643
- CA      |   8305
- IN      |   8040
- ES      |   6997
- IT      |   4432
- MX      |   3960
- BR      |   3621
- SG      |   3236
- PL      |   2979
+ US      | 198306
+ DE      |  39354
+ unknown |  34390
+ GB      |  25556
+ NL      |  19489
+ FR      |  16248
+ CA      |   9134
+ SE      |   8654
+ IN      |   8511
+ ES      |   7204
+ IT      |   4614
+ MX      |   4171
+ SG      |   3820
+ BR      |   3803
+ PL      |   3188
 (15 rows)
 
  country | count 
 ---------+-------
  EE      |   274
- LT      |   970
- LV      |   858
+ LT      |  1053
+ LV      |   841
 (3 rows)
 
 9. Filled fields of open jobs, percent
  description | location | country | publish_date | level | workplace | salary 
 -------------+----------+---------+--------------+-------+-----------+--------
-       99.24 |    99.46 |   92.02 |        99.23 | 37.78 |     46.33 |  11.00
+       99.29 |    99.48 |   92.40 |        99.19 | 37.24 |     44.96 |  10.20
 (1 row)
 
 10. Database size
   size   
 ---------
- 4686 MB
+ 6429 MB
 (1 row)
 
